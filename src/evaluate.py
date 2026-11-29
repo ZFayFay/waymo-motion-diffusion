@@ -1,0 +1,193 @@
+"""Score models on the dev or test shards and save per-agent metrics.
+
+    python src/evaluate.py --split dev|test [--guide_w W] [--tau T] [--limit N]
+
+Writes results/<split>_metrics.npz (one row per agent, one column block per model variant) and a sample of
+predictions for the viewer. Metrics follow the WOMD challenge definitions (prereg.md).
+"""
+import argparse
+import glob
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from model import Diffusion, Regressor, offroad_cost
+from train import device, load
+
+ROOT = Path(__file__).resolve().parents[1]
+EVAL_KEYS = ["hist", "nei", "poly", "tl", "type", "fut", "fut_valid", "fut_head", "speed", "lane", "scenario", "track_id"]
+STEPS = {3: 29, 5: 49, 8: 79}
+THRESH = {3: (1.0, 2.0), 5: (1.8, 3.6), 8: (3.0, 6.0)}       # lateral, longitudinal (m)
+OFFROAD_M = 3.0
+
+
+def speed_scale(v):
+    return np.clip(0.5 + 0.5 * (v - 1.4) / (11.0 - 1.4), 0.5, 1.0)
+
+
+def metrics(traj, d, idx):
+    """traj (B, K, 80, 2) in meters. Returns dict of per-agent arrays (NaN where the truth is missing)."""
+    fut, val = d["fut"][idx], d["fut_valid"][idx]
+    out = {}
+    err = np.linalg.norm(traj - fut[:, None], axis=-1)                       # (B, K, 80)
+    for s, st in STEPS.items():
+        v = val[:, : st + 1]
+        ade = (err[:, :, : st + 1] * v[:, None]).sum(-1) / np.maximum(v.sum(-1), 1)[:, None]
+        ok = val[:, st]
+        out[f"minADE_{s}"] = np.where(ok, ade.min(1), np.nan)
+        out[f"minFDE_{s}"] = np.where(ok, err[:, :, st].min(1), np.nan)
+        h = d["fut_head"][idx][:, st]
+        dxy = traj[:, :, st] - fut[:, None, st]
+        lon = dxy[..., 0] * np.cos(h)[:, None] + dxy[..., 1] * np.sin(h)[:, None]
+        lat = -dxy[..., 0] * np.sin(h)[:, None] + dxy[..., 1] * np.cos(h)[:, None]
+        sc = speed_scale(d["speed"][idx])[:, None]
+        hit = (np.abs(lat) <= THRESH[s][0] * sc) & (np.abs(lon) <= THRESH[s][1] * sc)
+        out[f"miss_{s}"] = np.where(ok, (~hit.any(1)).astype(float), np.nan)
+    lane = d["lane"][idx].astype(np.float32)
+    pts = traj[:, :, 4::5]                                                    # 2 Hz, (B, K, 16, 2)
+    dist = np.sqrt(((pts[:, :, :, None] - lane[:, None, None]) ** 2).sum(-1)).min(-1)
+    veh = d["type"][idx] == 1
+    out["offroad"] = np.where(veh, (dist > OFFROAD_M).mean((1, 2)), np.nan)
+    return out
+
+
+def truth_offroad(d, idx):
+    gt = d["fut"][idx][:, None]
+    m = metrics(gt, d, idx)
+    vv = d["fut_valid"][idx][:, 4::5].all(1)
+    return np.where(vv, m["offroad"], np.nan)
+
+
+def const_vel(d, idx):
+    v = d["hist"][idx][:, -1, 4:6]
+    t = 0.1 * np.arange(1, 81)
+    return np.repeat((v[:, None] * t[None, :, None])[:, None], 6, 1)
+
+
+def aggregate(samples, tau):
+    """Greedy aggregation (MultiPath++): repeatedly take the sample with the most unassigned neighbors within `tau` m
+    (endpoint distance), average its cluster. samples (B, N, 80, 2) torch. Returns (B, 6, 80, 2), (B, 6) scores."""
+    B, N = samples.shape[:2]
+    end = samples[:, :, -1]
+    near = torch.cdist(end, end) < tau
+    free = torch.ones(B, N, dtype=torch.bool, device=samples.device)
+    trajs, scores = [], []
+    for _ in range(6):
+        cnt = (near & free[:, None, :] & free[:, :, None]).sum(-1).float()
+        cnt = cnt.masked_fill(~free, -1)
+        c = cnt.argmax(1)
+        mem = near[torch.arange(B), c] & free
+        mem[torch.arange(B), c] |= free[torch.arange(B), c]
+        w = mem.float()
+        anyfree = free.any(1)
+        rep = (samples * w[..., None, None]).sum(1) / w.sum(1).clamp(min=1)[:, None, None]
+        rep = torch.where(anyfree[:, None, None], rep, samples[:, 0])
+        trajs.append(rep)
+        scores.append(w.sum(1) / N)
+        free &= ~mem
+    return torch.stack(trajs, 1), torch.stack(scores, 1)
+
+
+def load_model(path, dev):
+    ck = torch.load(path, map_location="cpu", weights_only=False)
+    st = ck["state"]
+    if ck["meta"]["model"] == "regression":
+        net = Regressor()
+    else:
+        dim = st["W"].shape[0]
+        net = Diffusion(dim, {"mean": np.zeros(160, np.float32), "W": np.zeros((dim, 160), np.float32)})
+    net.load_state_dict(st)
+    return net.to(dev).eval(), ck["meta"]
+
+
+def tb(d, idx, dev):
+    keys = ["hist", "nei", "poly", "tl", "type"]
+    return {k: torch.as_tensor(d[k][idx]).to(dev) for k in keys}
+
+
+@torch.no_grad()
+def run_model(net, meta, d, dev, batch, tau, guide_ws, seed):
+    """Returns {variant: metrics dict}. Diffusion variants: clustered 6 of 64, random 6 (first 6 i.i.d. samples), and
+    guided (vehicles only) for each weight in guide_ws, all with the same noise."""
+    n = len(d["fut"])
+    res = {}
+    keep = {}
+    for s in range(0, n, batch):
+        idx = np.arange(s, min(s + batch, n))
+        b = tb(d, idx, dev)
+        if meta["model"] == "regression":
+            traj, _ = net(b)
+            parts = {"main": traj.float().cpu().numpy()}
+        else:
+            parts = {}
+            g = torch.Generator(device="cpu").manual_seed(seed * 100_003 + s)
+            smp = sample_cpu_noise(net, b, g, dev)
+            cl, _ = aggregate(smp, tau)
+            parts["main"] = cl.cpu().numpy()
+            parts["random6"] = smp[:, :6].cpu().numpy()
+            veh = torch.as_tensor(d["type"][idx] == 1, device=dev).repeat_interleave(64)
+            lane = torch.as_tensor(d["lane"][idx].astype(np.float32), device=dev).repeat_interleave(64, 0)
+            base = offroad_cost(lane, OFFROAD_M)
+            for w in guide_ws:
+                g = torch.Generator(device="cpu").manual_seed(seed * 100_003 + s)
+                smp_g = sample_cpu_noise(net, b, g, dev, guide=lambda xy: base(xy) * veh, guide_w=w)
+                parts[f"guided_{w:g}"] = aggregate(smp_g, tau)[0].cpu().numpy()
+        for k, tr in parts.items():
+            m = metrics(tr, d, idx)
+            for mk, mv in m.items():
+                res.setdefault(k, {}).setdefault(mk, []).append(mv)
+            if s == 0:
+                keep[k] = tr[:200]
+    return {k: {mk: np.concatenate(v) for mk, v in m.items()} for k, m in res.items()}, keep
+
+
+def sample_cpu_noise(net, b, g, dev, **kw):
+    """Draw the starting noise on the CPU so the same seed gives the same noise on any device."""
+    noise = torch.randn(b["hist"].shape[0] * 64, net.dim, generator=g)
+    return net.sample(b, n=64, steps=32, x0=noise, **kw)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--split", required=True, choices=["dev", "test"])
+    ap.add_argument("--runs", nargs="*", default=None)
+    ap.add_argument("--guide_w", type=float, nargs="*", default=[0.1, 0.3, 1.0, 3.0])
+    ap.add_argument("--tau", type=float, default=2.0)
+    ap.add_argument("--batch", type=int, default=64)
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--tag", default="")
+    a = ap.parse_args()
+    dev = device()
+    d, files = load(a.split, keys=EVAL_KEYS)
+    if a.limit:
+        d = {k: v[: a.limit] for k, v in d.items()}
+    n = len(d["fut"])
+    out = {"scenario": d["scenario"], "track_id": d["track_id"], "type": d["type"], "speed": d["speed"],
+           "truth_offroad": truth_offroad(d, np.arange(n))}
+    for k, v in metrics(const_vel(d, np.arange(n)), d, np.arange(n)).items():
+        out[f"constvel__{k}"] = v
+    runs = a.runs or sorted(Path(p).name for p in glob.glob(str(ROOT / "runs" / "*")) if (Path(p) / "model.pt").exists())
+    log = {"split": a.split, "files": [Path(f).name for f in files], "agents": int(n), "tau": a.tau, "guide_w": a.guide_w, "runs": {}}
+    viewer = {}
+    for r in runs:
+        t0 = time.time()
+        net, meta = load_model(ROOT / "runs" / r / "model.pt", dev)
+        res, keep = run_model(net, meta, d, dev, a.batch, a.tau, a.guide_w if meta["model"] == "diffusion_pca" else [], meta["seed"])
+        for variant, m in res.items():
+            for mk, mv in m.items():
+                out[f"{r}:{variant}__{mk}"] = mv
+        viewer[r] = keep
+        log["runs"][r] = {"seconds": time.time() - t0, "variants": list(res)}
+        print(r, f"{time.time() - t0:.0f}s", flush=True)
+    (ROOT / "results").mkdir(exist_ok=True)
+    np.savez(ROOT / "results" / f"{a.split}{a.tag}_metrics.npz", **out)
+    np.savez_compressed(ROOT / "results" / f"{a.split}{a.tag}_viewer_preds.npz",
+                        **{f"{r}:{k}": v for r, kk in viewer.items() for k, v in kk.items()})
+    json.dump(log, open(ROOT / "results" / f"{a.split}{a.tag}_log.json", "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

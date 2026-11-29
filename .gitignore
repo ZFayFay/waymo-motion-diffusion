@@ -1,0 +1,8 @@
+data/raw/
+data/processed/
+runs/*/model.pt
+__pycache__/
+.ipynb_checkpoints/
+logs/
+GO
+work_samples_*.pdf
