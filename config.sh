@@ -29,7 +29,7 @@ VAL_TOTAL=150
 # and capped at 60,000. If the speed check is missing, 60,000.
 STEPS=60000
 if [ -f logs/speed_check.txt ]; then
-  _sec=$(grep -Eo 'step 300 loss [0-9.]+ [0-9]+s' logs/speed_check.txt | grep -Eo '[0-9]+s$' | tr -d s | sort -n | tail -1)
+  _sec=$(grep -Eo 'step 300 loss [0-9.]+ [0-9]+s' logs/speed_check.txt | grep -Eo '[0-9]+s$' | tr -d s | sort -n | tail -1 || true)
   if [ -n "$_sec" ] && [ "$_sec" -gt 0 ]; then
     STEPS=$(( 16 * 3600 / 8 * 300 / _sec / 1000 * 1000 ))
     [ "$STEPS" -gt 60000 ] && STEPS=60000
