@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motion Futures Viewer</title>
+<style>
+  :root { --bg:#f7f7f5; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de;
+          --road:#b9b9b2; --edge:#6f6f69; --cross:#d9c79a; --truth:#1a9a50; --reg:#d9822b; --diff:#2f6fdb; --guided:#8a4fd6; --raw:#c2417a; --agent:#1d1d1b; --nei:#9a9a93; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+          --bg:#141413; --panel:#1e1e1c; --ink:#ecece8; --muted:#9a9a93; --line:#2e2e2b;
+          --road:#4a4a46; --edge:#8a8a84; --cross:#6b5f3e; --truth:#3fc47a; --reg:#f0a04b; --diff:#6b9cf0; --guided:#b38af0; --raw:#e872a8; --agent:#ecece8; --nei:#77776f; } }
+  :root[data-theme="dark"] { --bg:#141413; --panel:#1e1e1c; --ink:#ecece8; --muted:#9a9a93; --line:#2e2e2b;
+          --road:#4a4a46; --edge:#8a8a84; --cross:#6b5f3e; --truth:#3fc47a; --reg:#f0a04b; --diff:#6b9cf0; --guided:#b38af0; --raw:#e872a8; --agent:#ecece8; --nei:#77776f; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { padding:16px 16px 8px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  header p { margin:0; color:var(--muted); max-width:70ch; }
+  main { display:grid; grid-template-columns: 260px 1fr; gap:12px; padding:8px 16px 16px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  select, button { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; width:100%; }
+  button { cursor:pointer; margin-top:8px; }
+  label { display:flex; align-items:center; gap:8px; margin:6px 0; cursor:pointer; }
+  .sw { width:22px; height:3px; border-radius:2px; display:inline-block; }
+  .meta { color:var(--muted); margin-top:10px; font-size:13px; }
+  canvas { width:100%; height:auto; aspect-ratio:1/1; max-height:78vh; display:block; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  .row { display:flex; gap:8px; } .row button { width:auto; flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Motion futures on real Waymo scenes</h1>
+  <p>Each scene is one road user from the Waymo Open Motion Dataset test shards, drawn in its own frame (driving up). The models saw only the gray past and the map; green is what really happened over the next 8 seconds.</p>
+</header>
+<main>
+  <div class="panel">
+    <select id="scene" aria-label="Scene"></select>
+    <div class="row"><button id="prev">Previous</button><button id="next">Next</button></div>
+    <button id="play">Play 8 seconds</button>
+    <div style="margin-top:12px">
+      <label><input type="checkbox" data-k="truth" checked><span class="sw" style="background:var(--truth)"></span>What happened</label>
+      <label><input type="checkbox" data-k="samples" checked><span class="sw" style="background:var(--diff);opacity:.35"></span>64 diffusion samples</label>
+      <label><input type="checkbox" data-k="diffusion_pca" checked><span class="sw" style="background:var(--diff)"></span>Diffusion (PCA), 6 kept</label>
+      <label><input type="checkbox" data-k="guided"><span class="sw" style="background:var(--guided)"></span>Diffusion, off-road guidance</label>
+      <label><input type="checkbox" data-k="diffusion_raw"><span class="sw" style="background:var(--raw)"></span>Diffusion (raw coordinates)</label>
+      <label><input type="checkbox" data-k="regression" checked><span class="sw" style="background:var(--reg)"></span>Regression, 6 modes</label>
+    </div>
+    <div class="meta" id="meta"></div>
+  </div>
+  <canvas id="c" width="900" height="900" aria-label="Scene map with predicted trajectories"></canvas>
+</main>
+<script src="scenes.js"></script>
+<script>
+const S = window.SCENES || [];
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+const sel = document.getElementById('scene');
+S.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${i + 1}. ${s.type}, ${s.speed} m/s`; sel.appendChild(o); });
+let cur = 0, tPlay = null;
+const on = k => document.querySelector(`[data-k="${k}"]`).checked;
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function view(s) {
+  const pts = [...s.truth, ...s.history, ...Object.values(s.pred).flat(2)];
+  let r = 20; for (const [x, y] of pts) r = Math.max(r, Math.abs(x) + 8, Math.abs(y) + 8);
+  r = Math.min(r, 120);
+  const W = cv.width, sc = W / (2 * r), ox = W / 2, oy = W * 0.62;
+  return ([x, y]) => [ox - y * sc, oy - x * sc];      // agent frame: +x forward -> up
+}
+function path(P, pts, upto) {
+  cx.beginPath(); pts.slice(0, upto ?? pts.length).forEach((p, i) => { const [a, b] = P(p); i ? cx.lineTo(a, b) : cx.moveTo(a, b); }); cx.stroke();
+}
+function draw(frac = 1) {
+  const s = S[cur]; if (!s) return;
+  const P = view(s);
+  cx.clearRect(0, 0, cv.width, cv.height);
+  cx.lineCap = 'round'; cx.lineJoin = 'round';
+  for (const m of s.map) {
+    cx.strokeStyle = m.t === 'road_edge' ? css('--edge') : m.t === 'crosswalk' ? css('--cross') : css('--road');
+    cx.lineWidth = m.t === 'road_edge' ? 2 : m.t.startsWith('lane') ? 1.2 : 1;
+    cx.setLineDash(m.t === 'road_line' ? [4, 4] : []); path(P, m.p);
+  }
+  cx.setLineDash([]);
+  cx.strokeStyle = css('--nei'); cx.fillStyle = css('--nei'); cx.lineWidth = 2;
+  for (const n of s.neighbors) { if (!n.length) continue; path(P, n); const [a, b] = P(n[n.length - 1]); cx.beginPath(); cx.arc(a, b, 4, 0, 7); cx.fill(); }
+  const lim = n => Math.max(1, Math.round(n * frac));
+  if (on('samples')) { cx.strokeStyle = css('--diff'); cx.globalAlpha = 0.18; cx.lineWidth = 1.2; s.samples.forEach(t => path(P, [[0, 0], ...t], lim(t.length + 1))); cx.globalAlpha = 1; }
+  const sets = [['regression', '--reg'], ['diffusion_raw', '--raw'], ['diffusion_pca', '--diff'], ['guided', '--guided']];
+  for (const [k, c] of sets) if (on(k)) { cx.strokeStyle = css(c); cx.lineWidth = 2.5; s.pred[k].forEach(t => path(P, [[0, 0], ...t], lim(t.length + 1))); }
+  if (on('truth')) { cx.strokeStyle = css('--truth'); cx.lineWidth = 3.5; path(P, [[0, 0], ...s.truth], lim(s.truth.length + 1)); }
+  cx.strokeStyle = css('--agent'); cx.lineWidth = 3; path(P, s.history);
+  const [a, b] = P([0, 0]); cx.fillStyle = css('--agent'); cx.beginPath(); cx.arc(a, b, 6, 0, 7); cx.fill();
+  document.getElementById('meta').textContent = `Scenario ${s.scenario} · ${s.neighbors.length} nearby road users · ${s.type} at ${s.speed} m/s`;
+}
+function go(i) { cur = (i + S.length) % S.length; sel.value = cur; stop(); draw(); }
+function stop() { if (tPlay) cancelAnimationFrame(tPlay); tPlay = null; }
+document.getElementById('play').onclick = () => { stop(); const t0 = performance.now(); const step = now => { const f = Math.min(1, (now - t0) / 4000); draw(f); if (f < 1) tPlay = requestAnimationFrame(step); }; tPlay = requestAnimationFrame(step); };
+document.getElementById('prev').onclick = () => go(cur - 1);
+document.getElementById('next').onclick = () => go(cur + 1);
+sel.onchange = () => go(+sel.value);
+document.querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = () => draw());
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => draw());
+draw();
+</script>
+</body>
+</html>
