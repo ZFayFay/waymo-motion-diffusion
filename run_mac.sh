@@ -24,16 +24,8 @@ if ! "$HOME/miniforge3/envs/waymo/bin/gcloud" auth list --format="value(account)
   "$HOME/miniforge3/envs/waymo/bin/gcloud" auth login
 fi
 
-# 3. Download (bucket and shard counts are in config.sh, written after checking the download page)
+# 3. Download: config.sh lists the bucket and fetches the shards it does not have yet
 source ./config.sh
-for k in $(seq 0 $((N_TRAIN - 1))); do
-  f=$(printf "training.tfrecord-%05d-of-%05d" "$k" "$TRAIN_TOTAL")
-  [ -s "data/raw/training/$f" ] || "$GS" -q cp "$BUCKET/training/$f" data/raw/training/
-done
-for k in $(seq 0 $((N_VAL - 1))); do
-  f=$(printf "validation.tfrecord-%05d-of-%05d" "$k" "$VAL_TOTAL")
-  [ -s "data/raw/validation/$f" ] || "$GS" -q cp "$BUCKET/validation/$f" data/raw/validation/
-done
 du -sh data/raw/* | tee logs/download_size.txt
 
 # 4. Arrays for every shard

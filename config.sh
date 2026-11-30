@@ -18,11 +18,6 @@ if [ -z "${_DOWNLOADED:-}" ]; then
   _get validation "$N_VAL_WANT"
   _DOWNLOADED=1
 fi
-# run_mac.sh's own download loops are switched off: everything is fetched above.
-N_TRAIN=0
-N_VAL=0
-TRAIN_TOTAL=1000
-VAL_TOTAL=150
 
 # Training length, fixed before any model is trained: the same number of steps for every model, set so the 8 training
 # runs fit in about 16 hours at the slower of the two speeds measured in logs/speed_check.txt, rounded down to 1,000
