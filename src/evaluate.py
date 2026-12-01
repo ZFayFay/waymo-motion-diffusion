@@ -109,13 +109,16 @@ def tb(d, idx, dev):
 
 
 @torch.no_grad()
-def run_model(net, meta, d, dev, batch, tau, guide_ws, seed):
+def run_model(net, meta, d, dev, batch, tau, guide_ws, seed, name=""):
     """Returns {variant: metrics dict}. Diffusion variants: clustered 6 of 64, random 6 (first 6 i.i.d. samples), and
     guided (vehicles only) for each weight in guide_ws, all with the same noise."""
     n = len(d["fut"])
     res = {}
-    keep = {}
+    t0 = time.time()
     for s in range(0, n, batch):
+        if s and (s // batch) % 10 == 0:
+            done = s / n
+            print(f"  {name} {s}/{n} agents, {time.time() - t0:.0f}s, about {(time.time() - t0) * (1 - done) / done / 60:.0f} min left", flush=True)
         idx = np.arange(s, min(s + batch, n))
         b = tb(d, idx, dev)
         if meta["model"] == "regression":
@@ -139,9 +142,7 @@ def run_model(net, meta, d, dev, batch, tau, guide_ws, seed):
             m = metrics(tr, d, idx)
             for mk, mv in m.items():
                 res.setdefault(k, {}).setdefault(mk, []).append(mv)
-            if s == 0:
-                keep[k] = tr[:200]
-    return {k: {mk: np.concatenate(v) for mk, v in m.items()} for k, m in res.items()}, keep
+    return {k: {mk: np.concatenate(v) for mk, v in m.items()} for k, m in res.items()}
 
 
 def sample_cpu_noise(net, b, g, dev, **kw):
@@ -171,21 +172,22 @@ def main():
         out[f"constvel__{k}"] = v
     runs = a.runs or sorted(Path(p).name for p in glob.glob(str(ROOT / "runs" / "*")) if (Path(p) / "model.pt").exists())
     log = {"split": a.split, "files": [Path(f).name for f in files], "agents": int(n), "tau": a.tau, "guide_w": a.guide_w, "runs": {}}
-    viewer = {}
+    cache = ROOT / "results" / f"{a.split}{a.tag}_runs"            # one file per model, so a stopped run resumes
+    cache.mkdir(parents=True, exist_ok=True)
     for r in runs:
-        t0 = time.time()
-        net, meta = load_model(ROOT / "runs" / r / "model.pt", dev)
-        res, keep = run_model(net, meta, d, dev, a.batch, a.tau, a.guide_w if meta["model"] == "diffusion_pca" else [], meta["seed"])
-        for variant, m in res.items():
-            for mk, mv in m.items():
-                out[f"{r}:{variant}__{mk}"] = mv
-        viewer[r] = keep
-        log["runs"][r] = {"seconds": time.time() - t0, "variants": list(res)}
-        print(r, f"{time.time() - t0:.0f}s", flush=True)
-    (ROOT / "results").mkdir(exist_ok=True)
+        f = cache / f"{r}.npz"
+        if not f.exists():
+            t0 = time.time()
+            net, meta = load_model(ROOT / "runs" / r / "model.pt", dev)
+            # guidance is scored for the two full-data PCA models only (the half-data run is a check on accuracy)
+            gw = a.guide_w if meta["model"] == "diffusion_pca" and not r.endswith("_half") else []
+            res = run_model(net, meta, d, dev, a.batch, a.tau, gw, meta["seed"], r)
+            np.savez(f, **{f"{r}:{variant}__{mk}": mv for variant, m in res.items() for mk, mv in m.items()})
+            log["runs"][r] = {"seconds": time.time() - t0, "variants": list(res)}
+            print(r, f"{time.time() - t0:.0f}s", flush=True)
+        z = np.load(f)
+        out |= {k: z[k] for k in z.files}
     np.savez(ROOT / "results" / f"{a.split}{a.tag}_metrics.npz", **out)
-    np.savez_compressed(ROOT / "results" / f"{a.split}{a.tag}_viewer_preds.npz",
-                        **{f"{r}:{k}": v for r, kk in viewer.items() for k, v in kk.items()})
     json.dump(log, open(ROOT / "results" / f"{a.split}{a.tag}_log.json", "w"), indent=1)
 
 
