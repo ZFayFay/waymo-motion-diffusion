@@ -144,14 +144,12 @@ def run_model(net, meta, d, dev, batch, tau, guide_ws, seed, name=""):
 
 
 def guide_fn(d, idx, dev, n=64):
-    """Off-road cost for guidance, vehicles only. For speed it uses every other stored lane point (4 m apart instead of
-    2 m); a point on a lane is then at most 2 m from a kept point, under the 3 m threshold, so it costs nothing. The
-    off-road metric itself (metrics()) always uses every point."""
+    """Off-road cost for guidance, computed for vehicle rows only (the cost of every other row is zero, as before)."""
     vmask = d["type"][idx] == 1
     if not vmask.any():
         return None
     rows = torch.as_tensor(np.repeat(vmask, n), device=dev).nonzero().squeeze(1)
-    lane = torch.as_tensor(d["lane"][idx][vmask][:, ::2].astype(np.float32), device=dev).repeat_interleave(n, 0)
+    lane = torch.as_tensor(d["lane"][idx][vmask].astype(np.float32), device=dev).repeat_interleave(n, 0)
     base = offroad_cost(lane, OFFROAD_M)
 
     def cost(xy):
