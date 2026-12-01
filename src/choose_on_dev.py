@@ -65,6 +65,6 @@ if __name__ == "__main__":
         ch |= choose_tau()
     else:
         ch |= choose_guide(ch)
-        (ROOT / "results" / "dev_choices.args").write_text(f"--tau {ch['tau']} --guide_w " + " ".join(f"{w:g}" for w in ch["guide_w_checked"]))
+        (ROOT / "results" / "dev_choices.args").write_text(f"--tau {ch['tau']} --guide_main {ch['guide_w']:g} --guide_w " + " ".join(f"{w:g}" for w in ch["guide_w_checked"]))
     json.dump(ch, open(F, "w"), indent=1)
     print(json.dumps(ch, indent=1))

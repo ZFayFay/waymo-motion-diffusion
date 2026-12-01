@@ -131,18 +131,32 @@ def run_model(net, meta, d, dev, batch, tau, guide_ws, seed, name=""):
             cl, _ = aggregate(smp, tau)
             parts["main"] = cl.cpu().numpy()
             parts["random6"] = smp[:, :6].cpu().numpy()
-            veh = torch.as_tensor(d["type"][idx] == 1, device=dev).repeat_interleave(64)
-            lane = torch.as_tensor(d["lane"][idx].astype(np.float32), device=dev).repeat_interleave(64, 0)
-            base = offroad_cost(lane, OFFROAD_M)
+            cost = guide_fn(d, idx, dev)
             for w in guide_ws:
                 g = torch.Generator(device="cpu").manual_seed(seed * 100_003 + s)
-                smp_g = sample_cpu_noise(net, b, g, dev, guide=lambda xy: base(xy) * veh, guide_w=w)
+                smp_g = sample_cpu_noise(net, b, g, dev, guide=cost, guide_w=w if cost is not None else 0.0)
                 parts[f"guided_{w:g}"] = aggregate(smp_g, tau)[0].cpu().numpy()
         for k, tr in parts.items():
             m = metrics(tr, d, idx)
             for mk, mv in m.items():
                 res.setdefault(k, {}).setdefault(mk, []).append(mv)
     return {k: {mk: np.concatenate(v) for mk, v in m.items()} for k, m in res.items()}
+
+
+def guide_fn(d, idx, dev, n=64):
+    """Off-road cost for guidance, vehicles only. For speed it uses every other stored lane point (4 m apart instead of
+    2 m); a point on a lane is then at most 2 m from a kept point, under the 3 m threshold, so it costs nothing. The
+    off-road metric itself (metrics()) always uses every point."""
+    vmask = d["type"][idx] == 1
+    if not vmask.any():
+        return None
+    rows = torch.as_tensor(np.repeat(vmask, n), device=dev).nonzero().squeeze(1)
+    lane = torch.as_tensor(d["lane"][idx][vmask][:, ::2].astype(np.float32), device=dev).repeat_interleave(n, 0)
+    base = offroad_cost(lane, OFFROAD_M)
+
+    def cost(xy):
+        return torch.zeros(xy.shape[0], device=xy.device, dtype=xy.dtype).index_put((rows,), base(xy[rows]))
+    return cost
 
 
 def sample_cpu_noise(net, b, g, dev, **kw):
@@ -156,6 +170,7 @@ def main():
     ap.add_argument("--split", required=True, choices=["dev", "test"])
     ap.add_argument("--runs", nargs="*", default=None)
     ap.add_argument("--guide_w", type=float, nargs="*", default=[0.1, 0.3, 1.0, 3.0])
+    ap.add_argument("--guide_main", type=float, default=None, help="if set, seeds other than 0 score only this weight")
     ap.add_argument("--tau", type=float, default=2.0)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--limit", type=int, default=0)
@@ -181,6 +196,8 @@ def main():
             net, meta = load_model(ROOT / "runs" / r / "model.pt", dev)
             # guidance is scored for the two full-data PCA models only (the half-data run is a check on accuracy)
             gw = a.guide_w if meta["model"] == "diffusion_pca" and not r.endswith("_half") else []
+            if gw and a.guide_main is not None and meta["seed"] != 0:
+                gw = [a.guide_main]                                   # neighbor weights are a check, run on seed 0
             res = run_model(net, meta, d, dev, a.batch, a.tau, gw, meta["seed"], r)
             np.savez(f, **{f"{r}:{variant}__{mk}": mv for variant, m in res.items() for mk, mv in m.items()})
             log["runs"][r] = {"seconds": time.time() - t0, "variants": list(res)}

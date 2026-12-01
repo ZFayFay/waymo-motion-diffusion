@@ -40,7 +40,8 @@ class Data:
                 name, variant = "diffusion_pca", model
             elif model.endswith("_half"):
                 return self.z[f"{model.replace('_half', '_s0_half')}:main__{metric}"]
-        return np.mean([self.z[f"{name}_s{s}:{variant}__{metric}"] for s in seeds], 0)
+        keys = [f"{name}_s{s}:{variant}__{metric}" for s in seeds if f"{name}_s{s}:{variant}__{metric}" in self.z.files]
+        return np.mean([self.z[k] for k in keys], 0)                 # neighbor guidance weights exist for seed 0 only
 
     def _sums(self, x, mask):
         ok = mask & ~np.isnan(x)

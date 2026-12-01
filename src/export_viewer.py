@@ -10,8 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from evaluate import EVAL_KEYS, aggregate, load_model, sample_cpu_noise, tb
-from model import offroad_cost
+from evaluate import EVAL_KEYS, aggregate, guide_fn, load_model, sample_cpu_noise, tb
 from train import device
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,11 +48,8 @@ def main():
             preds[name] = aggregate(smp, ch["tau"])[0].cpu().numpy()
             if name == "diffusion_pca":
                 preds["samples"] = smp.cpu().numpy()
-                veh = torch.as_tensor(d["type"][idx] == 1, device=dev).repeat_interleave(64)
-                lane = torch.as_tensor(d["lane"][idx].astype(np.float32), device=dev).repeat_interleave(64, 0)
-                cost = offroad_cost(lane)
                 g = torch.Generator().manual_seed(12345)
-                smp_g = sample_cpu_noise(net, b, g, dev, guide=lambda xy: cost(xy) * veh, guide_w=ch["guide_w"])
+                smp_g = sample_cpu_noise(net, b, g, dev, guide=guide_fn(d, idx, dev), guide_w=ch["guide_w"])
                 preds["guided"] = aggregate(smp_g, ch["tau"])[0].cpu().numpy()
 
     scenes = []
