@@ -2,7 +2,7 @@
 
     python src/choose_on_dev.py tau     # aggregation threshold from {1, 2, 4} m: lowest dev minFDE at 8 s
     python src/choose_on_dev.py guide   # guidance weight: largest in {0.1, 0.3, 1, 3} with dev minADE at 8 s
-                                        # at most 2% worse than unguided (diffusion_pca, both seeds)
+                                        # at most 2% worse than unguided (diffusion_pca seed 0)
 Writes results/dev_choices.json and results/dev_choices.args (the arguments for the test run).
 """
 import json
@@ -44,18 +44,19 @@ def choose_tau():
 
 def choose_guide(ch):
     z = np.load(ROOT / "results" / "dev_metrics.npz", allow_pickle=True)
-    base = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__minADE_8"]) for s in (0, 1)])
-    off0 = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__offroad"]) for s in (0, 1)])
+    seeds = [s for s in (0, 1) if f"diffusion_pca_s{s}:main__minADE_8" in z.files]   # seed 0 only, to save time
+    base = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__minADE_8"]) for s in seeds])
+    off0 = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__offroad"]) for s in seeds])
     table = {}
     for w in WEIGHTS:
-        ade = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:guided_{w:g}__minADE_8"]) for s in (0, 1)])
-        off = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:guided_{w:g}__offroad"]) for s in (0, 1)])
+        ade = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:guided_{w:g}__minADE_8"]) for s in seeds])
+        off = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:guided_{w:g}__offroad"]) for s in seeds])
         table[w] = {"minADE_8_change": float(ade / base - 1), "offroad_change": float(off / off0 - 1)}
     ok = [w for w in WEIGHTS if table[w]["minADE_8_change"] <= 0.02]
     w = max(ok) if ok else min(WEIGHTS)
     i = WEIGHTS.index(w)
     around = [WEIGHTS[j] for j in (i - 1, i, i + 1) if 0 <= j < len(WEIGHTS)]
-    return {"guide_w": w, "guide_w_checked": around, "guide_dev_table": {str(k): v for k, v in table.items()},
+    return {"guide_seeds": seeds, "guide_w": w, "guide_w_checked": around, "guide_dev_table": {str(k): v for k, v in table.items()},
             "no_weight_met_the_2pct_rule": not ok}
 
 

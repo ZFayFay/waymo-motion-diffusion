@@ -48,7 +48,9 @@ for m in regression diffusion_pca; do
 done
 [ -f results/dev_choices.json ] || (cd src && caffeinate -i "$PY" choose_on_dev.py tau)
 TAU=$("$PY" -c "import json; print(json.load(open('results/dev_choices.json'))['tau'])")
-[ -f results/dev_metrics.npz ] || caffeinate -i "$PY" src/evaluate.py --split dev --tau "$TAU"
+# dev: seed 1 of the PCA model is not scored (its only use was averaging the guidance choice; seed 0 decides)
+[ -f results/dev_metrics.npz ] || caffeinate -i "$PY" src/evaluate.py --split dev --tau "$TAU" \
+  --runs diffusion_pca_s0 diffusion_pca_s0_half diffusion_raw_s0 diffusion_raw_s1 regression_s0 regression_s1
 [ -f results/dev_choices.args ] || (cd src && caffeinate -i "$PY" choose_on_dev.py guide)
 [ -f results/test_metrics.npz ] || caffeinate -i "$PY" src/evaluate.py --split test $(cat results/dev_choices.args)
 echo "=== $(date) done"
