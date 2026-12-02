@@ -179,10 +179,12 @@ def main():
     if a.limit:
         d = {k: v[: a.limit] for k, v in d.items()}
     n = len(d["fut"])
-    out = {"scenario": d["scenario"], "track_id": d["track_id"], "type": d["type"], "speed": d["speed"],
-           "truth_offroad": truth_offroad(d, np.arange(n))}
-    for k, v in metrics(const_vel(d, np.arange(n)), d, np.arange(n)).items():
-        out[f"constvel__{k}"] = v
+    out = {"scenario": d["scenario"], "track_id": d["track_id"], "type": d["type"], "speed": d["speed"]}
+    chunks = [np.arange(i, min(i + 256, n)) for i in range(0, n, 256)]       # in chunks: the distance arrays are large
+    out["truth_offroad"] = np.concatenate([truth_offroad(d, c) for c in chunks])
+    cv = [metrics(const_vel(d, c), d, c) for c in chunks]
+    for k in cv[0]:
+        out[f"constvel__{k}"] = np.concatenate([m[k] for m in cv])
     runs = a.runs or sorted(Path(p).name for p in glob.glob(str(ROOT / "runs" / "*")) if (Path(p) / "model.pt").exists())
     log = {"split": a.split, "files": [Path(f).name for f in files], "agents": int(n), "tau": a.tau, "guide_w": a.guide_w, "runs": {}}
     cache = ROOT / "results" / f"{a.split}{a.tag}_runs"            # one file per model, so a stopped run resumes
