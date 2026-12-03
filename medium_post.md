@@ -8,7 +8,7 @@ A self-driving car has to guess where everyone around it will be in the next few
 
 ## Why one guess is not enough
 
-The key idea is that the future is a set of options, not an average. If a car at an intersection turns left half the time and goes straight the other half, a model trained to give one path learns the average of the two, which is a path through the corner of the block that nobody takes. Models in this field give 6 guesses, and they are scored on the best one.
+The key idea is that the future is a set of options, and averaging them gives a wrong answer. If a car at an intersection turns left half the time and goes straight the other half, a model trained to give one path learns the average of the two, which is a path through the corner of the block that nobody takes. Models in this field give 6 guesses, and they are scored on the best one.
 
 There are two ways to get those 6. A regression model has 6 slots and learns to fill them. A diffusion model starts from random noise and removes it step by step, guided by the scene, until a plausible path appears. Run it 64 times and you get 64 different futures, which can then be grouped into 6.
 
@@ -18,7 +18,7 @@ Chiyu Max Jiang and colleagues at Waymo made two choices that matter here. First
 
 ## The setup
 
-The data is real: the newest Waymo Open Motion Dataset, which has 9-second scenes recorded by Waymo cars with the map, traffic lights and every road user around. I trained on 67,283 road users from about 4% of the training files and tested once on 32,110 road users in 7,401 scenes the models never saw. All models share the same scene encoder and got the same 20,000 training steps, about two hours each on the laptop's GPU. Each was trained twice with different seeds, and I report the average. I committed the rules to the repository before downloading any data, made every tuning choice on five separate files, and scored the test files once at the end.
+The data is real: the newest Waymo Open Motion Dataset, which has 9-second scenes recorded by Waymo cars with the map and every road user around. I trained on 67,283 road users from about 4% of the training files and tested once on 32,110 road users in 7,401 scenes the models never saw. All models share the same scene encoder, the part that turns the map and nearby road users into numbers, and got the same 20,000 training steps, about two hours each on the laptop's GPU. Each was trained twice from different random starting points, called seeds, and I report the average. I committed the rules to the repository before downloading any data, made every tuning choice on five separate files, and scored the test files once at the end.
 
 The main measure is the distance from the best of the 6 guesses to where the road user really was 8 seconds later. A constant-velocity guess, which just keeps going straight at the same speed, is off by 26 meters on average.
 
@@ -28,31 +28,31 @@ Waymo's compression worked. Diffusing 10 PCA numbers instead of raw coordinates 
 
 ![accuracy](figures/01_accuracy.png)
 
-The comparison I cared about most went the other way. The regression model was off by 3.39 m and diffusion by 3.83 m, and regression missed less often too, 33.5% against 35.0%. A miss here follows Waymo's challenge definition: none of the 6 guesses lands within a few meters of the truth. Regression won for cars, pedestrians and cyclists, at 3, 5 and 8 seconds, and with each seed.
+The comparison I cared about most went the other way. The regression model was off by 3.39 m and diffusion by 3.83 m, and regression missed less often too, 33.5% against 35.0%. A miss here follows Waymo's challenge definition: none of the 6 guesses lands within a few meters of the truth. Regression's smaller distance held for every type of road user, every horizon and both seeds. The intervals hold the trained models fixed, though, and the two seeds differed by more than the interval on this comparison, so the size of the gap is rougher than it looks.
 
-There was one exception. For road users moving faster than 5 m/s, diffusion missed less often, by 0.8 percentage points. Fast movers have the most spread-out futures, and that is where drawing many samples should help.
+The miss rates told a more specific story. For cars and cyclists the two models were within noise of each other. Pedestrians made the whole difference: regression missed 16.5% of them and diffusion 27.0%. A check I ran after the results points at the step that groups 64 samples into 6. The grouping distance was tuned on all road users and landed at 4 meters, the widest value I allowed, which is a lot for someone walking. For pedestrians, 6 random samples missed 3.1 points less often than the 6 grouped ones, while grouping helped cars and cyclists. For road users moving faster than 5 m/s it went the other way: diffusion missed 0.8 points less often, though its distance error was still larger.
 
 ![miss gaps](figures/02_miss_gaps.png)
 
-A check I added after seeing the results suggests why diffusion lost. Doubling the training data improved regression by 0.54 m and diffusion by only 0.18 m. Diffusion models usually need longer training than regression, and I gave both the same number of steps. My guess is that diffusion was undertrained, but I did not test it.
+Another check I added afterwards: doubling the training data improved regression by 0.54 m and diffusion by only 0.18 m. I don't know why. Each model saw the training data about 76 times, and the half-data models fit their training data better while testing worse, so both look short of data rather than of training time.
 
 ![data](figures/04_data.png)
 
 ## Keeping predictions on the road
 
-Guidance was the part I found most interesting. The model sometimes predicts a car cutting across a sidewalk. During sampling, I pushed each path away from points more than 3 meters from any lane center. The rule I wrote picked the strongest push that cost less than 2% accuracy on a separate tuning set. On the test set it cut off-road predictions by 16% with no measurable loss in accuracy, short of the 30% I asked for. The next setting cut them by 36% but made car predictions 7% less accurate.
+Guidance is MotionDiffuser's other selling point. The model sometimes predicts a car cutting across a sidewalk. During sampling, I pushed each path away from points more than 3 meters from any lane center. The rule I wrote picked the strongest push that cost less than 2% accuracy on a separate tuning set. On the test set it cut off-road predictions by 16% with no measurable loss in accuracy, short of the 30% I asked for. The next setting, tested on one seed, cut them by 37% but made car predictions 6% less accurate.
 
 ![guidance](figures/03_guidance.png)
 
-My off-road measure is crude: real cars' own paths fail it 3.7% of the time, in driveways and parking lots. A cost that knows where driveways are would probably push less and help more.
+My off-road measure is crude: real cars' own paths fail it 3.7% of the time, so it also punishes some normal driving. A cost built from road edges instead of lane centers would be a better test.
 
 ## Running it on a laptop
 
-The slow part was not training. Each model trained in about two hours, but scoring the test set took 11 hours in total, because every road user gets 64 sampled paths and each one takes 32 denoising steps. Guidance more than doubled that, since it measures the distance from every predicted point to thousands of lane points at every step: the guided model alone took 4.9 hours. My first test run crashed when one step tried to hold every road user's distances in memory at once, and the laptop fell asleep during one night of training. Both cost time, not results, because every finished model was saved as it went.
+The slow part was not training. Each model trained in about two hours, but scoring the test set took 11 hours in total, because every road user gets 64 sampled paths and each one takes 32 denoising steps. Guidance more than doubled that, since it measures the distance from every predicted point to thousands of lane points at every step: the run that scored two guidance strengths took 4.9 hours. My first test run crashed when one step tried to hold every road user's distances in memory at once, and the laptop fell asleep during one night of training. Both cost time, not results, because every finished model was saved as it went.
 
 ## What this can't show
 
-This is a small model trained on a few percent of the data, so the numbers are far from the published benchmarks and are not a reproduction of Waymo's. I predicted one road user at a time, while the paper's main results are for pairs that interact. And speed matters for a car as much as accuracy: scoring the test set took the regression model 2 minutes and each unguided diffusion model about 36 times longer, because it runs its network 64 times per sample path.
+This is a small model trained on a few percent of the data, so the numbers are far from the published benchmarks and are not a reproduction of Waymo's. I predicted one road user at a time, while the paper's main results are for pairs that interact. And speed matters for a car as much as accuracy: scoring the test set took the regression model 2 minutes and each unguided diffusion model about 36 times longer, because it runs its network 63 times for each of its 64 sampled paths.
 
 ## What I take from it
 

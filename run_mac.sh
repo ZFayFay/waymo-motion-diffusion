@@ -15,7 +15,7 @@ if ! "$CONDA" env list | grep -q "^waymo "; then
 fi
 PY="$HOME/miniforge3/envs/waymo/bin/python"
 GS="$HOME/miniforge3/envs/waymo/bin/gsutil"
-"$PY" -m pip install -q torch numpy pandas matplotlib pytest "protobuf>=7.35"
+"$PY" -m pip install -q -r requirements.txt
 "$PY" -m pip freeze > logs/pip_freeze.txt
 "$PY" -c "import torch; print('torch', torch.__version__, 'mps', torch.backends.mps.is_available())"
 

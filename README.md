@@ -5,8 +5,8 @@ Can a diffusion model that draws 64 possible futures for every road user predict
 ## Answer in three lines
 
 - Waymo's main design choice held: diffusing in a compressed 10-number PCA space instead of raw coordinates cut the error at 8 seconds from 6.14 m to 3.83 m.
-- At laptop scale, the plain regression model was more accurate than diffusion (3.39 m against 3.83 m) and missed less often overall; diffusion missed less only for road users moving faster than 5 m/s.
-- Road guidance at sampling time cut off-road predictions by 16% at no cost in accuracy, short of the 30% I required; a stronger weight cut them by 36% but cost 7% in accuracy.
+- At laptop scale, the plain regression model was more accurate than diffusion (3.39 m against 3.83 m). Diffusion's higher miss rate came almost entirely from pedestrians; for cars and cyclists the miss rates were within noise of each other.
+- Road guidance at sampling time cut off-road predictions by 16% at no cost in accuracy, short of the 30% I required; on seed 0, a stronger weight cut them by 37% but cost 6% in car accuracy.
 
 3 of 6 pre-registered rules passed. Everything here is real data; nothing is simulated.
 
@@ -27,7 +27,7 @@ minADE / minFDE: distance in meters from the best of 6 predictions to the truth,
 
 ### Pre-registered hypotheses
 
-Intervals: 95% bootstrap (2,000 draws) resampling scenes, paired on the same road users.
+Intervals: 95% bootstrap (2,000 draws) resampling scenes, paired on the same road users. They hold the trained models fixed, so they do not include training randomness: the two seeds differ by more than the interval width on H2 (see the per-seed table).
 
 | # | Claim | Result [95% interval] | Verdict |
 |---|---|---|---|
@@ -41,8 +41,8 @@ Intervals: 95% bootstrap (2,000 draws) resampling scenes, paired on the same roa
 Notes:
 
 - **H1.** The paper's own ablation found the same direction. Ten whitened PCA components explain 99.998% of the variance of 8 s paths in my training data and reconstruct them to 0.12 m, so the compression costs almost nothing, and the model has 10 numbers to denoise instead of 160.
-- **H2, H3.** Regression won on minFDE for every road user type and at every horizon. The miss-rate gap reversed for fast movers: diffusion minus regression was -0.8 [-1.4, -0.3] pts above 5 m/s and +3.6 [+2.9, +4.2] pts below it (negative favors diffusion).
-- **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was 0.1. The next weight, 0.3, passes the 30% bar on the test set but costs 7.3% in car minADE, over the 5% limit.
+- **H2, H3.** Regression won on minFDE for every road user type, at every horizon and with each seed. The miss rate is a different story. By type, diffusion minus regression was +0.3 [-0.2, +0.8] pts for cars, +1.2 [-1.4, +4.0] pts for cyclists and +10.5 [+9.2, +11.8] pts for pedestrians, so pedestrians drive H3. By speed it was -0.8 [-1.4, -0.3] pts above 5 m/s and +3.6 [+2.9, +4.2] pts below (negative favors diffusion). A check added after the results points at the aggregation step: for pedestrians, the 6 aggregated paths missed +3.1 [+2.0, +4.3] pts more often than 6 random samples, while aggregation helped cars (-10.2 [-10.6, -9.7] pts) and cyclists (-5.5 [-8.0, -3.1] pts). The threshold was chosen on all road users (4 m, the edge of the grid), which is wide for someone walking. I did not test a per-type threshold.
+- **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was 0.1. The next weight, 0.3, passes the 30% bar on the test set (seed 0) but costs 6.0% in car minADE, over the 5% limit.
 - **H5.** Greedy aggregation (MultiPath++) of 64 samples into 6 helped by almost a meter; random samples waste guesses on near-duplicates.
 
 ![miss gaps](figures/02_miss_gaps.png)
@@ -51,11 +51,11 @@ Notes:
 
 By road user type (minFDE at 8 s, m):
 
-| Type (test count) | Constant velocity | Regression | Diffusion PCA | Diffusion raw | Diffusion minus regression |
+| Type (road users with a known position at 8 s) | Constant velocity | Regression | Diffusion PCA | Diffusion raw | Diffusion minus regression |
 |---|---|---|---|---|---|
-| vehicle (27,665) | 29.44 | 3.63 | 4.10 | 6.68 | +0.47 [+0.43, +0.52] |
-| pedestrian (3,536) | 3.79 | 1.59 | 1.84 | 2.35 | +0.26 [+0.22, +0.30] |
-| cyclist (909) | 10.14 | 3.26 | 3.43 | 4.76 | +0.16 [+0.01, +0.31] |
+| vehicle (20,937) | 29.44 | 3.63 | 4.10 | 6.68 | +0.47 [+0.43, +0.52] |
+| pedestrian (2,718) | 3.79 | 1.59 | 1.84 | 2.35 | +0.26 [+0.22, +0.30] |
+| cyclist (731) | 10.14 | 3.26 | 3.43 | 4.76 | +0.16 [+0.01, +0.31] |
 
 Each seed on its own:
 
@@ -76,7 +76,7 @@ Half the training data (33,848 road users instead of 67,283), seed 0: regression
 
 ![data](figures/04_data.png)
 
-Guidance weights on the test set (cars, relative to unguided): w = 0.1: off-road -16.0% [-16.6, -15.4], minADE +0.1% [-0.3, +0.5], w = 0.3: off-road -36.1% [-37.3, -35.0], minADE +7.3% [+6.3, +8.3].
+Guidance weights on the test set (cars, seed 0, relative to unguided seed 0): w = 0.1: off-road -15.6% [-16.3, -15.0], minADE +0.0% [-0.5, +0.6], w = 0.3: off-road -37.1% [-38.3, -36.0], minADE +6.0% [+5.0, +7.1].
 
 ![guidance](figures/03_guidance.png)
 
@@ -112,29 +112,38 @@ All learned models share one scene encoder: the target's 1.1 s history, up to 32
 On a Mac with Apple silicon (or any machine with PyTorch), after accepting the Waymo Open Dataset license and with about 30 GB free:
 
 ```
-bash run_mac.sh          # environment, Google sign-in, download, preparation, training, dev choices, test scoring
+bash run_mac.sh          # environment, Google sign-in, download, preparation; after a speed check it waits for a file named GO
+touch GO                 # in another terminal, to start training, dev choices and test scoring
 python src/analyze.py    # results.json
 python src/export_viewer.py && python src/make_figures.py
 python src/build_readme.py && python src/build_post.py
 python -m pytest -q tests
 ```
 
+Model weights (`runs/*/model.pt`) are not committed, so `export_viewer.py` needs a training run first; `viewer/scenes.js` is committed. Data version and shards: `data/SOURCE.md`.
+
 Test scoring took 4.9 h for the guided PCA model with two guidance weights and about 1.1 h for each unguided diffusion model on an M1 Max.
+
+## Correction to the pre-registration
+
+The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality View" in FSD v15. I could not verify how that feature works, so that comparison should be ignored. The pre-registration is left unedited because it is the committed record.
 
 ## Deviations from the plan
 
 - Training length: set by a fixed rule committed before training (8 runs in about 16 hours at the measured speed), giving 20,000 steps.
 - Training uses the 67,283 road users whose position at 8 s is known (of 87,312); gaps inside a path are filled by linear interpolation for the diffusion target only.
-- Guidance weight chosen on seed 0 only (to save 3.5 hours). The 2% rule averaged minADE over all road users, while guidance acts only on cars, so the dev accuracy cost understates the cost for cars (4.7% on dev against 7.3% for cars on test at w = 0.3).
+- Guidance weight chosen on seed 0 only (to save 3.5 hours). The 2% rule averaged minADE over all road users, while guidance acts only on cars, so the dev accuracy cost understates the cost for cars (4.7% on dev against 6.0% for cars on test at w = 0.3).
 - On the test set, the neighbor guidance weight (0.3) was scored for seed 0 only; there is no weight below 0.1 in the grid.
-- Guidance is computed for car rows only; other rows had zero cost already, so results are unchanged.
-- Added after the results: miss and minFDE differences by speed and horizon with intervals, and the data-size comparison.
+- Guidance is computed for car rows only; other rows had zero cost already, so results are unchanged (guided and unguided non-car rows are identical on the test set). A version that used every other lane point existed in the repository for three hours on December 1 but never ran: the dev guidance runs had started earlier with the full-lane version, and the Mac's evaluate.py still had that version's hash when it was replaced.
+- Added after the results: miss and minFDE differences by speed, horizon and type with intervals, aggregated against random samples by type, and the data-size comparison. Guidance weights are compared on seed 0 against seed 0.
 - Data: Motion Dataset v1.3.1 (October 2025), the newest version, scenario format.
 
 ## Limits
 
 - Laptop scale: about 4% of the training data, a 128-dimension model, 20,000 steps. The numbers are far from the Waymo leaderboards and are not a reproduction of the paper's.
-- Equal training steps may favor regression: diffusion models usually need longer training, and diffusion gained less from more data here, which is consistent with being undertrained.
+- 20,000 steps of 256 is about 76 passes over the training set, and the half-data regression model reached a lower training loss than the full one while testing worse, so the models look short of data rather than of steps. Why diffusion gained less from more data is not known; I did not run longer or larger models.
+- Two seeds per model is thin. The intervals cover which test scenes were drawn, not training randomness.
+- No mAP (the challenge's ranking metric) and metrics are computed at 10 Hz rather than the challenge's 2 Hz sampling of the path.
 - One road user at a time; the paper's headline results are for joint prediction of interacting pairs.
 - The off-road measure is mine (distance to lane centers), not Waymo's, and it flags 3.7% of real car positions.
 

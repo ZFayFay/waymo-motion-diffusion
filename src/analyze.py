@@ -116,6 +116,11 @@ def main():
 
     checks = {}
     checks["by_type"] = {TYPES[t]: table(D, models, D.type == t) for t in TYPES}
+    checks["by_type_diffusion_minus_regression_miss_8"] = {
+        TYPES[t]: D.diff(D.get("diffusion_pca", "miss_8"), D.get("regression", "miss_8"), D.type == t) for t in TYPES}
+    # added after the results: does aggregation (threshold chosen on dev for all road users) help each type?
+    checks["by_type_aggregated_minus_random6_miss_8"] = {
+        TYPES[t]: D.diff(D.get("diffusion_pca", "miss_8"), D.get("random6", "miss_8"), D.type == t) for t in TYPES}
     checks["by_type_diffusion_minus_regression_minFDE_8"] = {
         TYPES[t]: D.diff(D.get("diffusion_pca", "minFDE_8"), D.get("regression", "minFDE_8"), D.type == t) for t in TYPES}
     checks["per_seed"] = {f"seed_{s}": {
@@ -128,9 +133,10 @@ def main():
         "diffusion_minus_regression_m": D.diff(D.get("diffusion_pca_half", "minFDE_8"), D.get("regression_half", "minFDE_8")),
         "regression_seed0_full": D.mean(D.get("regression", "minFDE_8", (0,))),
         "diffusion_pca_seed0_full": D.mean(D.get("diffusion_pca", "minFDE_8", (0,)))}
-    checks["guidance_weights"] = {f"{g:g}": {
-        "offroad_relative_change": D.rel(D.get(f"guided_{g:g}", "offroad"), D.get("diffusion_pca", "offroad"), veh),
-        "minADE_8_relative_change": D.rel(D.get(f"guided_{g:g}", "minADE_8"), D.get("diffusion_pca", "minADE_8"), veh)}
+    # every weight compared on seed 0 only, because the neighbor weight was scored for seed 0 only (paired like for like)
+    checks["guidance_weights_seed0"] = {f"{g:g}": {
+        "offroad_relative_change": D.rel(D.get(f"guided_{g:g}", "offroad", (0,)), D.get("diffusion_pca", "offroad", (0,)), veh),
+        "minADE_8_relative_change": D.rel(D.get(f"guided_{g:g}", "minADE_8", (0,)), D.get("diffusion_pca", "minADE_8", (0,)), veh)}
         for g in ch["guide_w_checked"]}
     checks["truth_offroad_vehicles"] = D.mean(z["truth_offroad"], veh)
     fast = D.speed > 5

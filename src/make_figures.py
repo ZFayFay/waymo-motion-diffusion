@@ -80,34 +80,35 @@ def fig_gaps(r):
 
 def fig_guidance(r, ch):
     dev = ch["guide_dev_table"]
-    gw = r["checks"]["guidance_weights"]
+    gw = r["checks"]["guidance_weights_seed0"]
     fig, ax = plt.subplots(figsize=(11, 6.4))
-    ws = sorted(dev, key=float)
-    ax.plot([100 * dev[w]["minADE_8_change"] for w in ws], [-100 * dev[w]["offroad_change"] for w in ws], "-o", color=LIGHT, lw=2, ms=9,
+    near = [w for w in sorted(dev, key=float) if dev[w]["minADE_8_change"] < 0.12]
+    far = [w for w in sorted(dev, key=float) if w not in near]
+    ax.plot([100 * dev[w]["minADE_8_change"] for w in near], [-100 * dev[w]["offroad_change"] for w in near], "o", color=GREY, ms=9,
             label="Tuning set (accuracy over all road users)")
-    for w in ws:
-        ax.annotate(f"w = {w}", (100 * dev[w]["minADE_8_change"], -100 * dev[w]["offroad_change"]), xytext=(8, -16), textcoords="offset points",
-                    fontsize=12, color=GREY)
+    for w in near:
+        ax.annotate(f"w = {w}", (100 * dev[w]["minADE_8_change"], -100 * dev[w]["offroad_change"]), xytext=(-12, 10), textcoords="offset points",
+                    fontsize=12, color=GREY, ha="right")
     for w, e in gw.items():
         x, y = e["minADE_8_relative_change"], e["offroad_relative_change"]
         ax.errorbar(100 * x["value"], -100 * y["value"], xerr=[[100 * (x["value"] - x["ci95"][0])], [100 * (x["ci95"][1] - x["value"])]],
                     yerr=[[100 * (y["ci95"][1] - y["value"])], [100 * (y["value"] - y["ci95"][0])]], fmt="o", color=PURPLE, ms=10, capsize=4,
-                    label="Test set (cars)" if w == list(gw)[0] else None)
-        ax.annotate(f"test, w = {w}", (100 * x["value"], -100 * y["value"]), xytext=(10, 8), textcoords="offset points", fontsize=12, color=PURPLE)
+                    label="Test set (cars, seed 0)" if w == list(gw)[0] else None)
+        ax.annotate(f"w = {w}", (100 * x["value"], -100 * y["value"]), xytext=(10, -18), textcoords="offset points", fontsize=12, color=PURPLE)
     ax.axhline(30, color=INK, ls="--", lw=1.2)
     ax.axvline(5, color=INK, ls=":", lw=1.2)
-    ax.text(150, 31.5, "pre-registered bar: 30% fewer off-road points", ha="right", fontsize=12)
-    ax.text(5.4, 47, "5% accuracy limit", fontsize=12, va="top")
-    ax.set_xscale("symlog", linthresh=5, linscale=1.5)
-    ax.set_xlim(-0.5, 220)
-    ax.set_xticks([0, 2, 5, 10, 50, 150])
-    ax.set_xticklabels(["0%", "2%", "5%", "10%", "50%", "150%"])
+    ax.text(9.8, 31.2, "pre-registered bar: 30% fewer off-road points", ha="right", fontsize=12)
+    ax.text(5.15, 2, "5% accuracy limit", fontsize=12)
+    note = "\n".join(f"w = {float(w):g}: minADE {100 * dev[w]['minADE_8_change']:+.0f}%, {-100 * dev[w]['offroad_change']:.0f}% fewer off-road" for w in far)
+    ax.text(9.8, 48, f"Off the chart (tuning set)\n{note}", ha="right", va="top", fontsize=11.5, color=GREY)
+    ax.set_xlim(-1, 10)
     ax.set_ylim(0, 50)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{v:+.0f}%" if v else "0%")
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-    ax.set_xlabel("Increase in minADE at 8 s for cars (worse accuracy)")
+    ax.set_xlabel("Change in minADE at 8 s (positive = less accurate)")
     ax.set_ylabel("Fewer predicted points off the road")
     ax.set_title("Pushing predictions onto the road costs accuracy")
-    ax.legend(frameon=False, loc="lower right", fontsize=12.5)
+    ax.legend(frameon=False, loc="center right", fontsize=12.5)
     foot(fig, f"Off-road: a predicted point more than 3 m from any lane center. Real cars' own paths are off-road by this measure "
               f"{100 * r['checks']['truth_offroad_vehicles']['value']:.1f}% of the time. The rule picked w = {ch['guide_w']:g}, the largest weight within 2% accuracy on the tuning set.")
     fig.tight_layout(rect=(0, 0.07, 1, 1))
@@ -137,7 +138,7 @@ def fig_data(r):
     assert 2.5 < ratio < 3.5, "the title says three times"
     ax.set_title("Regression gained three times as much from\ndoubling the data")
     ax.legend(frameon=False, loc="upper right")
-    foot(fig, "Seed-0 models, same 20,000 training steps for every run. Lines: 95% intervals, resampling test scenes.")
+    foot(fig, "Seed-0 models, same 20,000 training steps for every run. Lines: 95% intervals, resampling test scenes. The vertical axis does not start at zero.")
     fig.tight_layout(rect=(0, 0.05, 1, 1))
     fig.savefig(FIG / "04_data.png", dpi=160)
 
@@ -200,7 +201,7 @@ def fig_examples(scenes):
                ["Past 1 s", "What happened (8 s)", "64 diffusion samples", "Diffusion, 6 kept", "Regression, 6 guesses"],
                loc="upper center", ncol=5, frameon=False, fontsize=12.5)
     foot(fig, "Real test scenes, each road user in its own frame (driving up). Chosen by a fixed rule before looking at errors: "
-              "the four exported vehicles whose real path turns the most. Gray: map and nearby road users.")
+              "the four exported vehicles whose real path turns the most. Gray: the 128 nearest map segments the model sees, and nearby road users. Scales differ by panel.")
     fig.tight_layout(rect=(0, 0.06, 1, 0.92))
     fig.savefig(FIG / "05_examples.png", dpi=160)
 

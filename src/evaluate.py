@@ -2,8 +2,9 @@
 
     python src/evaluate.py --split dev|test [--guide_w W] [--tau T] [--limit N]
 
-Writes results/<split>_metrics.npz (one row per agent, one column block per model variant) and a sample of
-predictions for the viewer. Metrics follow the WOMD challenge definitions (prereg.md).
+Writes results/<split>_metrics.npz (one row per agent, one column block per model variant), with one cached file per
+model in results/<split>_runs/ so a stopped run resumes. Metrics follow the WOMD challenge definitions (prereg.md),
+computed on the 10 Hz path.
 """
 import argparse
 import glob
