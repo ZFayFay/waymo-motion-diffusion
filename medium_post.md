@@ -40,7 +40,7 @@ Another check I added afterwards: doubling the training data improved regression
 
 ## Keeping predictions on the road
 
-Guidance is MotionDiffuser's other selling point. The model sometimes predicts a car cutting across a sidewalk. During sampling, I pushed each path away from points more than 3 meters from any lane center. The rule I wrote picked the strongest push that cost less than 2% accuracy on a separate tuning set. On the test set it cut off-road predictions by 16% with no measurable loss in accuracy, short of the 30% I asked for. The next setting, tested on one seed, cut them by 37% but made car predictions 6% less accurate.
+Guidance is MotionDiffuser's other selling point. Some of the predicted paths leave the road. During sampling, I pushed each path away from points more than 3 meters from any lane center. The rule I wrote picked the strongest push that cost less than 2% accuracy on a separate tuning set. On the test set it cut off-road predictions by 16% with no measurable loss in accuracy, short of the 30% I asked for. The next setting, tested on one seed, cut them by 37% but made car predictions 6% less accurate.
 
 ![guidance](figures/03_guidance.png)
 
