@@ -135,6 +135,16 @@ def main():
     checks["truth_offroad_vehicles"] = D.mean(z["truth_offroad"], veh)
     fast = D.speed > 5
     checks["by_speed"] = {k: table(D, ["constvel", "regression", "diffusion_pca"], m) for k, m in (("above_5_m_s", fast), ("below_5_m_s", ~fast))}
+    checks["by_speed_diffusion_minus_regression"] = {k: {
+        "minFDE_8": D.diff(D.get("diffusion_pca", "minFDE_8"), D.get("regression", "minFDE_8"), m),
+        "miss_8": D.diff(D.get("diffusion_pca", "miss_8"), D.get("regression", "miss_8"), m)} for k, m in (("above_5_m_s", fast), ("below_5_m_s", ~fast))}
+    checks["by_horizon_diffusion_minus_regression"] = {f"{h}s": {
+        "minFDE": D.diff(D.get("diffusion_pca", f"minFDE_{h}"), D.get("regression", f"minFDE_{h}")),
+        "miss": D.diff(D.get("diffusion_pca", f"miss_{h}"), D.get("regression", f"miss_{h}"))} for h in HOR}
+    # how much each model gains from doubling the training data (seed 0 runs; added after the results)
+    checks["data_gain_full_minus_half_minFDE_8"] = {
+        "regression": D.diff(D.get("regression", "minFDE_8", (0,)), D.get("regression_half", "minFDE_8")),
+        "diffusion_pca": D.diff(D.get("diffusion_pca", "minFDE_8", (0,)), D.get("diffusion_pca_half", "minFDE_8"))}
 
     res = {"split": "test", "n_agents": int(len(D.sid)), "n_scenarios": int(D.n_sc),
            "agent_types": {TYPES[t]: int((D.type == t).sum()) for t in TYPES},

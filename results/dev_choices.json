@@ -1,0 +1,35 @@
+{
+ "tau": 4.0,
+ "tau_dev_minFDE_8": {
+  "1.0": 4.758849143981934,
+  "2.0": 4.202951908111572,
+  "4.0": 3.783036947250366
+ },
+ "guide_seeds": [
+  0
+ ],
+ "guide_w": 0.1,
+ "guide_w_checked": [
+  0.1,
+  0.3
+ ],
+ "guide_dev_table": {
+  "0.1": {
+   "minADE_8_change": 0.0063589503891234855,
+   "offroad_change": -0.14745425121374334
+  },
+  "0.3": {
+   "minADE_8_change": 0.046574666820096366,
+   "offroad_change": -0.35649819494584845
+  },
+  "1.0": {
+   "minADE_8_change": 0.5439203047340493,
+   "offroad_change": -0.4096228059255571
+  },
+  "3.0": {
+   "minADE_8_change": 1.4791081155078758,
+   "offroad_change": -0.2850429478401595
+  }
+ },
+ "no_weight_met_the_2pct_rule": false
+}

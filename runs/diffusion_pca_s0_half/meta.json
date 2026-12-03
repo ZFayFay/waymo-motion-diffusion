@@ -1,0 +1,36 @@
+{
+ "model": "diffusion_pca",
+ "seed": 0,
+ "steps": 20000,
+ "batch": 256,
+ "lr": 0.0003,
+ "train_agents": 33848,
+ "train_files": [
+  "train_00000.npz",
+  "train_00001.npz",
+  "train_00002.npz",
+  "train_00003.npz",
+  "train_00004.npz",
+  "train_00005.npz",
+  "train_00006.npz",
+  "train_00007.npz",
+  "train_00008.npz",
+  "train_00009.npz",
+  "train_00010.npz",
+  "train_00011.npz",
+  "train_00012.npz",
+  "train_00013.npz",
+  "train_00014.npz",
+  "train_00015.npz",
+  "train_00016.npz",
+  "train_00017.npz",
+  "train_00018.npz",
+  "train_00019.npz"
+ ],
+ "device": "mps",
+ "basis": {
+  "explained": 0.9999799793224717,
+  "recon_rmse_m": 0.11695344418430773
+ },
+ "seconds": 7019.241527795792
+}

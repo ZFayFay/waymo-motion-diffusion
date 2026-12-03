@@ -1,0 +1,46 @@
+{
+ "split": "dev",
+ "files": [
+  "dev_00000.npz",
+  "dev_00001.npz",
+  "dev_00002.npz",
+  "dev_00003.npz",
+  "dev_00004.npz"
+ ],
+ "agents": 6349,
+ "tau": 4.0,
+ "guide_w": [
+  0.1,
+  0.3,
+  1.0,
+  3.0
+ ],
+ "runs": {
+  "diffusion_raw_s0": {
+   "seconds": 803.0536849498749,
+   "variants": [
+    "main",
+    "random6"
+   ]
+  },
+  "diffusion_raw_s1": {
+   "seconds": 804.5579800605774,
+   "variants": [
+    "main",
+    "random6"
+   ]
+  },
+  "regression_s0": {
+   "seconds": 22.903265714645386,
+   "variants": [
+    "main"
+   ]
+  },
+  "regression_s1": {
+   "seconds": 22.41149616241455,
+   "variants": [
+    "main"
+   ]
+  }
+ }
+}

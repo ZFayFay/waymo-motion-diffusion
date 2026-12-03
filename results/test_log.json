@@ -1,0 +1,94 @@
+{
+ "split": "test",
+ "files": [
+  "test_00005.npz",
+  "test_00006.npz",
+  "test_00007.npz",
+  "test_00008.npz",
+  "test_00009.npz",
+  "test_00010.npz",
+  "test_00011.npz",
+  "test_00012.npz",
+  "test_00013.npz",
+  "test_00014.npz",
+  "test_00015.npz",
+  "test_00016.npz",
+  "test_00017.npz",
+  "test_00018.npz",
+  "test_00019.npz",
+  "test_00020.npz",
+  "test_00021.npz",
+  "test_00022.npz",
+  "test_00023.npz",
+  "test_00024.npz",
+  "test_00025.npz",
+  "test_00026.npz",
+  "test_00027.npz",
+  "test_00028.npz",
+  "test_00029.npz"
+ ],
+ "agents": 32110,
+ "tau": 4.0,
+ "guide_w": [
+  0.1,
+  0.3
+ ],
+ "runs": {
+  "diffusion_pca_s0": {
+   "seconds": 17607.068365097046,
+   "variants": [
+    "main",
+    "random6",
+    "guided_0.1",
+    "guided_0.3"
+   ]
+  },
+  "diffusion_pca_s0_half": {
+   "seconds": 4072.378992795944,
+   "variants": [
+    "main",
+    "random6"
+   ]
+  },
+  "diffusion_pca_s1": {
+   "seconds": 10742.028023004532,
+   "variants": [
+    "main",
+    "random6",
+    "guided_0.1"
+   ]
+  },
+  "diffusion_raw_s0": {
+   "seconds": 4064.2297761440277,
+   "variants": [
+    "main",
+    "random6"
+   ]
+  },
+  "diffusion_raw_s1": {
+   "seconds": 4068.1136219501495,
+   "variants": [
+    "main",
+    "random6"
+   ]
+  },
+  "regression_s0": {
+   "seconds": 113.66204881668091,
+   "variants": [
+    "main"
+   ]
+  },
+  "regression_s0_half": {
+   "seconds": 113.37512707710266,
+   "variants": [
+    "main"
+   ]
+  },
+  "regression_s1": {
+   "seconds": 113.52863574028015,
+   "variants": [
+    "main"
+   ]
+  }
+ }
+}
