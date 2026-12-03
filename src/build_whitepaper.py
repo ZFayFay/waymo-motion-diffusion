@@ -42,9 +42,9 @@ MotionDiffuser (Jiang et al., CVPR 2023) represents the distribution of future t
 
 ## 1. Overview
 
-Motion forecasting for road agents is multimodal: the same history is compatible with several futures. Regression models with a fixed set of modes handle this with a small number of learned outputs. Diffusion models instead sample from the full distribution of futures and reduce the samples to a small set of modes afterwards. MotionDiffuser makes two design choices that this study isolates. The first is the compressed trajectory representation via PCA. The second is constrained sampling, which adds the gradient of a differentiable cost to the denoising process and needs no retraining.
+On the held-out split used here, extrapolating each agent at constant velocity is off by {v('constvel', 'minFDE_8s'):.1f} m at 8 s, and the same 1 s history is often followed by different maneuvers. Predictors therefore output several trajectories per agent, and WOMD scores the best of 6. Regression models learn those 6 modes directly. Diffusion models sample from the distribution of futures, 64 times per agent in this study, and reduce the samples to 6 modes afterwards. MotionDiffuser makes two design choices that this study isolates. The first is the compressed trajectory representation via PCA. The second is constrained sampling, which adds the gradient of a differentiable cost to the denoising process and needs no retraining.
 
-The study asks which of these choices still pay off in a low-data, low-compute regime, and how the diffusion predictor compares with a regression baseline that shares its scene encoder and training budget. The setting is marginal prediction of single agents; the paper's headline results are for joint prediction of interacting agents and are out of scope here.
+The question is whether either choice survives a cut to about 4% of the training data and one laptop GPU, and how the diffusion predictor then compares with a regression baseline that shares its scene encoder and its 20,000 training steps. The setting is marginal prediction of single agents; the paper's headline results are for joint prediction of interacting agents and are out of scope here.
 
 ## 2. Approach
 
@@ -126,7 +126,7 @@ Both issues require re-evaluation on the held-out split and are listed in the re
 
 ## 6. Conclusion
 
-At laptop scale, the PCA trajectory representation and sample aggregation from MotionDiffuser transfer cleanly, and constrained sampling works in the expected direction with a modest effect under a simple lane-centerline cost. A regression baseline with 6 learned modes remains the stronger marginal predictor in this regime, at a small fraction of the inference cost. The cases where diffusion is competitive (faster agents) and where it is weakest (pedestrians, under a single clustering radius) suggest two follow-ups: a type-aware or speed-aware aggregation radius, and a hybrid in which regression proposes modes and diffusion refines them under constraints.
+With 4% of the training data and a width-128 model, two MotionDiffuser components keep their value: the PCA latent ({abs(h1['pca_minus_raw_m']['value']):.2f} m lower minFDE at 8 s than raw waypoints) and sample aggregation ({abs(h5['aggregated_minus_random_m']['value']):.2f} m lower than 6 random samples). Constrained sampling moves the vehicle off-road rate in the intended direction, but by {abs(100 * h4['offroad_relative_change']['value']):.0f}%, under a lane-centerline cost that {100 * C['truth_offroad_vehicles']['value']:.1f}% of ground-truth waypoints fail. The 6-mode regression baseline is the stronger marginal predictor here and evaluates about {ratio:.0f} times faster. Table 2 and Figure 2 point to two follow-ups: a type-aware or speed-aware aggregation radius, and a hybrid in which regression proposes modes and diffusion refines them under constraints.
 
 ## References
 
