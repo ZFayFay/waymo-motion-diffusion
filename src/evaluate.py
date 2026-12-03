@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from data import LANE_RADIUS
 from model import Diffusion, Regressor, offroad_cost
 from train import device, load
 
@@ -51,8 +52,25 @@ def metrics(traj, d, idx):
     pts = traj[:, :, 4::5]                                                    # 2 Hz, (B, K, 16, 2)
     dist = np.sqrt(((pts[:, :, :, None] - lane[:, None, None]) ** 2).sum(-1)).min(-1)
     veh = d["type"][idx] == 1
-    out["offroad"] = np.where(veh, (dist > OFFROAD_M).mean((1, 2)), np.nan)
+    # only points inside the stored lane map are scored (v2): beyond it, "no lane nearby" says nothing about the road
+    inc = np.linalg.norm(pts, axis=-1) <= (coverage(lane) - OFFROAD_M)[:, None, None]
+    n_in = inc.sum((1, 2))
+    off = ((dist > OFFROAD_M) & inc).sum((1, 2)) / np.maximum(n_in, 1)
+    out["offroad"] = np.where(veh & (n_in > 0), off, np.nan)
+    out["offroad_covered"] = np.where(veh, inc.mean((1, 2)), np.nan)          # share of points that could be scored
     return out
+
+
+def coverage(lane):
+    """Radius (m) around the agent inside which every lane point was kept. data.py keeps the N_LANE_PTS nearest points
+    within LANE_RADIUS, so when the cap binds the map ends at the farthest kept point. lane (B, P, 2), padding at 1e4."""
+    xp = torch if torch.is_tensor(lane) else np
+    r = (lane ** 2).sum(-1) ** 0.5
+    real = r < 5000
+    far = xp.where(real, r, xp.zeros_like(r)).max(-1)
+    far = far.values if torch.is_tensor(lane) else far
+    full = real.all(-1)
+    return xp.where(full, far, xp.full_like(far, LANE_RADIUS))
 
 
 def truth_offroad(d, idx):
@@ -85,7 +103,14 @@ def aggregate(samples, tau):
         w = mem.float()
         anyfree = free.any(1)
         rep = (samples * w[..., None, None]).sum(1) / w.sum(1).clamp(min=1)[:, None, None]
-        rep = torch.where(anyfree[:, None, None], rep, samples[:, 0])
+        # v2: when every sample is already in a group, take the sample whose end point is farthest from the kept paths
+        # (v1 repeated the first sample, which could leave fewer than 6 different paths)
+        if trajs:
+            kept = torch.stack([t[:, -1] for t in trajs], 1)
+            far = torch.cdist(end, kept).min(-1).values.argmax(1)
+        else:
+            far = torch.zeros(B, dtype=torch.long, device=samples.device)
+        rep = torch.where(anyfree[:, None, None], rep, samples[torch.arange(B), far])
         trajs.append(rep)
         scores.append(w.sum(1) / N)
         free &= ~mem
@@ -151,7 +176,7 @@ def guide_fn(d, idx, dev, n=64):
         return None
     rows = torch.as_tensor(np.repeat(vmask, n), device=dev).nonzero().squeeze(1)
     lane = torch.as_tensor(d["lane"][idx][vmask].astype(np.float32), device=dev).repeat_interleave(n, 0)
-    base = offroad_cost(lane, OFFROAD_M)
+    base = offroad_cost(lane, OFFROAD_M, cover=coverage(lane) - OFFROAD_M)
 
     def cost(xy):
         return torch.zeros(xy.shape[0], device=xy.device, dtype=xy.dtype).index_put((rows,), base(xy[rows]))

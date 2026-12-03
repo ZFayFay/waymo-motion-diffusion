@@ -6,6 +6,7 @@ Reads results/test_metrics.npz (and results/dev_choices.json). A model's metric 
 seeds. Intervals: 2,000 bootstrap draws resampling scenarios (all agents of a scenario together), paired across models.
 """
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -87,8 +88,9 @@ def table(D, models, mask=None):
 
 
 def main():
-    z = np.load(ROOT / "results" / "test_metrics.npz", allow_pickle=True)
-    ch = json.load(open(ROOT / "results" / "dev_choices.json"))
+    tag = os.environ.get("EVAL_TAG", "")           # "_v2" for the corrected evaluation; "" for the first one
+    z = np.load(ROOT / "results" / f"test{tag}_metrics.npz", allow_pickle=True)
+    ch = json.load(open(ROOT / "results" / f"dev_choices{tag}.json"))
     w = ch["guide_w"]
     D = Data(z, w)
     veh = D.type == 1
@@ -155,7 +157,7 @@ def main():
     res = {"split": "test", "n_agents": int(len(D.sid)), "n_scenarios": int(D.n_sc),
            "agent_types": {TYPES[t]: int((D.type == t).sum()) for t in TYPES},
            "dev_choices": ch, "main_table": table(D, models), "hypotheses": H, "checks": checks}
-    json.dump(res, open(ROOT / "results.json", "w"), indent=1)
+    json.dump(res, open(ROOT / f"results{tag}.json", "w"), indent=1)
     print({k: v["pass"] for k, v in H.items()})
 
 

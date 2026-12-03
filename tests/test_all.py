@@ -120,3 +120,25 @@ def test_post_style():
     assert 1200 <= len(body.split()) <= 1500
     for banned in ["—", "delve", "crucial", "landscape", "game-changer", "Here's why", "?", "That's not", "It isn't", "% points"]:
         assert banned not in body, banned
+
+
+def test_v2_aggregate_gives_six_different_paths_when_samples_run_out():
+    torch.manual_seed(0)
+    smp = torch.zeros(1, 64, 80, 2)
+    smp[0, :, :, 0] = torch.linspace(0, 1, 80)[None] * torch.linspace(0.0, 3.0, 64)[:, None]   # end points 0..3 m apart
+    tr, sc = aggregate(smp, 4.0)                                         # one 4 m group absorbs all 64 samples
+    ends = tr[0, :, -1, 0]
+    assert len(torch.unique(ends.round(decimals=4))) == 6 and sc[0, 0] == 1 and sc[0, 1:].sum() == 0
+
+
+def test_v2_offroad_ignores_points_beyond_the_stored_lane_map():
+    from evaluate import coverage
+    lane = np.zeros((1, 50, 2), np.float32)
+    lane[0, :, 0] = np.linspace(0, 49, 50)                               # a full array (cap binds): the map ends at 49 m
+    assert coverage(lane)[0] == 49
+    fut = np.zeros((1, 80, 2), np.float32)
+    fut[0, :, 0] = np.linspace(1, 80, 80)                                # drives straight along the lane to 80 m
+    d = {"fut": fut, "fut_valid": np.ones((1, 80), bool), "fut_head": np.zeros((1, 80), np.float32),
+         "speed": np.array([10.0], np.float32), "lane": lane, "type": np.array([1])}
+    m = metrics(fut[:, None].repeat(6, 1), d, np.arange(1))
+    assert m["offroad"][0] == 0 and 0 < m["offroad_covered"][0] < 1      # v1 called the part beyond 52 m off-road

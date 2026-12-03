@@ -176,11 +176,14 @@ class Diffusion(nn.Module):
         return self.to_xy(x).reshape(B, n, FUT, 2)
 
 
-def offroad_cost(lane, thresh=3.0, step=5):
+def offroad_cost(lane, thresh=3.0, step=5, cover=None):
     """Cost for guidance: mean amount (m) by which points at 2 Hz lie farther than `thresh` from any lane-center point.
-    lane: (B, P, 2) lane points per agent, repeated per sample by the caller."""
+    lane: (B, P, 2) lane points per agent, repeated per sample by the caller. cover: (B,) radius beyond which the lane
+    map is incomplete; points outside it add no cost."""
     def cost(xy):
         p = xy[:, step - 1::step]                                         # (N, 16, 2)
-        d = torch.cdist(p, lane).min(-1).values
-        return F.relu(d - thresh).mean(-1)
+        d = F.relu(torch.cdist(p, lane).min(-1).values - thresh)
+        if cover is not None:
+            d = d * (p.norm(dim=-1) <= cover[:, None])
+        return d.mean(-1)
     return cost

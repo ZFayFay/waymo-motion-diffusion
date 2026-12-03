@@ -6,6 +6,7 @@
 Writes results/dev_choices.json and results/dev_choices.args (the arguments for the test run).
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,7 +19,8 @@ from train import device, load
 ROOT = Path(__file__).resolve().parents[1]
 TAUS = [1.0, 2.0, 4.0]
 WEIGHTS = [0.1, 0.3, 1.0, 3.0]
-F = ROOT / "results" / "dev_choices.json"
+TAG = os.environ.get("EVAL_TAG", "")          # "_v2" for the corrected evaluation; "" for the first one
+F = ROOT / "results" / f"dev_choices{TAG}.json"
 
 
 def choose_tau():
@@ -43,7 +45,7 @@ def choose_tau():
 
 
 def choose_guide(ch):
-    z = np.load(ROOT / "results" / "dev_metrics.npz", allow_pickle=True)
+    z = np.load(ROOT / "results" / f"dev{TAG}_metrics.npz", allow_pickle=True)
     seeds = [s for s in (0, 1) if f"diffusion_pca_s{s}:main__minADE_8" in z.files]   # seed 0 only, to save time
     base = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__minADE_8"]) for s in seeds])
     off0 = np.mean([np.nanmean(z[f"diffusion_pca_s{s}:main__offroad"]) for s in seeds])
@@ -66,6 +68,6 @@ if __name__ == "__main__":
         ch |= choose_tau()
     else:
         ch |= choose_guide(ch)
-        (ROOT / "results" / "dev_choices.args").write_text(f"--tau {ch['tau']} --guide_main {ch['guide_w']:g} --guide_w " + " ".join(f"{w:g}" for w in ch["guide_w_checked"]))
+        (ROOT / "results" / f"dev_choices{TAG}.args").write_text(f"--tau {ch['tau']} --guide_main {ch['guide_w']:g} --guide_w " + " ".join(f"{w:g}" for w in ch["guide_w_checked"]))
     json.dump(ch, open(F, "w"), indent=1)
     print(json.dumps(ch, indent=1))
