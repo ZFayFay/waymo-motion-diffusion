@@ -87,7 +87,7 @@ Intervals: 95% bootstrap (2,000 draws) resampling scenes, paired on the same roa
 Notes:
 
 - **H1.** The paper's own ablation found the same direction. Ten whitened PCA components explain {100 * basis['explained']:.3f}% of the variance of 8 s paths in my training data and reconstruct them to {basis['recon_rmse_m']:.2f} m, so the compression costs almost nothing, and the model has 10 numbers to denoise instead of 160.
-- **H2, H3.** Regression won on minFDE for every road user type, at every horizon and with each seed. The miss rate is a different story. By type, diffusion minus regression was {pp(mt['vehicle'])} for cars, {pp(mt['cyclist'])} for cyclists and {pp(mt['pedestrian'])} for pedestrians, so pedestrians drive H3. By speed it was {pp(sp['above_5_m_s']['miss_8'])} above 5 m/s and {pp(sp['below_5_m_s']['miss_8'])} below (negative favors diffusion). A check added after the results points at the aggregation step: for pedestrians, the 6 aggregated paths missed {pp(ag['pedestrian'])} more often than 6 random samples, while aggregation helped cars ({pp(ag['vehicle'])}) and cyclists ({pp(ag['cyclist'])}). The threshold was chosen on all road users (4 m, the edge of the grid), which is wide for someone walking. I did not test a per-type threshold.
+- **H2, H3.** Regression won on minFDE for every road user type, at every horizon and with each seed. The miss rate is a different story. By type, diffusion minus regression was {pp(mt['vehicle'])} for cars, {pp(mt['cyclist'])} for cyclists and {pp(mt['pedestrian'])} for pedestrians, so pedestrians drive H3. By speed it was {pp(sp['above_5_m_s']['miss_8'])} above 5 m/s and {pp(sp['below_5_m_s']['miss_8'])} below (negative favors diffusion). A check added after the results points at the aggregation step: for pedestrians, the 6 aggregated paths missed {pp(ag['pedestrian'])} more often than 6 random samples, while aggregation helped cars ({pp(ag['vehicle'])}) and cyclists ({pp(ag['cyclist'])}). The threshold was chosen on all road users (4 m, the edge of the grid), which is wide for someone walking. I did not test a per-type threshold. Aggregation accounts for only part of the pedestrian gap: 6 random samples still missed {100 * C['by_type']['pedestrian']['random6']['miss_8s']['value']:.1f}% of pedestrians against {100 * C['by_type']['pedestrian']['regression']['miss_8s']['value']:.1f}% for regression, so most of the gap is unexplained.
 - **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was {ch['guide_w']:g}. The next weight, 0.3, passes the 30% bar on the test set (seed 0) but costs {100 * g01['0.3']['minADE_8_relative_change']['value']:.1f}% in car minADE, over the 5% limit.
 - **H5.** Greedy aggregation (MultiPath++) of 64 samples into 6 helped by almost a meter; random samples waste guesses on near-duplicates.
 
@@ -113,7 +113,7 @@ By horizon, diffusion minus regression:
 |---|---|---|
 {hor_rows}
 
-Half the training data ({meta['regression_s0_half']['train_agents']:,} road users instead of {meta['regression_s0']['train_agents']:,}), seed 0: regression {m(C['half_data']['regression_half'])} m, diffusion {m(C['half_data']['diffusion_pca_half'])} m, difference {ci(C['half_data']['diffusion_minus_regression_m'])} m. Doubling the data improved regression by {-dg['regression']['value']:.2f} m and diffusion by {-dg['diffusion_pca']['value']:.2f} m (added after the results; intervals {ci(dg['regression'])} and {ci(dg['diffusion_pca'])}).
+Half the training data ({meta['regression_s0_half']['train_agents']:,} road users instead of {meta['regression_s0']['train_agents']:,}), seed 0: regression {m(C['half_data']['regression_half'])} m, diffusion {m(C['half_data']['diffusion_pca_half'])} m, difference {ci(C['half_data']['diffusion_minus_regression_m'])} m. Doubling the data improved regression by {-dg['regression']['value']:.2f} m and diffusion by {-dg['diffusion_pca']['value']:.2f} m (added after the results; intervals {ci(dg['regression'])} and {ci(dg['diffusion_pca'])}). This comparison uses one training run per model, and two seeds of the same model differ by {abs(C['per_seed']['seed_0']['H2']['value'] - C['per_seed']['seed_1']['H2']['value']):.2f} m on the H2 gap, so the difference in data gain is a hint, not a finding.
 
 ![data](figures/04_data.png)
 
@@ -175,6 +175,8 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Guidance is computed for car rows only; other rows had zero cost already, so results are unchanged (guided and unguided non-car rows are identical on the test set). A version that used every other lane point existed in the repository for three hours on December 1 but never ran: the dev guidance runs had started earlier with the full-lane version, and the Mac's evaluate.py still had that version's hash when it was replaced.
 - Added after the results: miss and minFDE differences by speed, horizon and type with intervals, aggregated against random samples by type, and the data-size comparison. Guidance weights are compared on seed 0 against seed 0.
 - Data: Motion Dataset v1.3.1 (October 2025), the newest version, scenario format.
+- The PCA basis was fitted on all {meta['regression_s0']['train_agents']:,} training paths, not the 100,000 in the plan, because fewer were available.
+- No early stopping was used: every model ran the fixed number of steps and the last checkpoint was scored.
 
 ## Limits
 
@@ -183,6 +185,13 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Two seeds per model is thin. The intervals cover which test scenes were drawn, not training randomness.
 - No mAP (the challenge's ranking metric) and metrics are computed at 10 Hz rather than the challenge's 2 Hz sampling of the path.
 - One road user at a time; the paper's headline results are for joint prediction of interacting pairs.
+
+## Known issues found in a review on December 3, 2026 (not yet fixed)
+
+- Off-road rates are too high. Each scene keeps only the 3,000 lane points nearest the road user, so in large scenes the lane map ends about 90 to 124 m away and any point beyond it counts as off-road. This affects the real-path rate, the model rates and the guidance result (H4). The size of the effect on the test set is not measured yet.
+- When the 64 samples run out before 6 groups are formed, the remaining slots are filled with copies of the first sample. With a 4 m threshold this can leave slow road users with fewer than 6 distinct guesses, which works against diffusion on the miss rate (H3). The size is not measured yet.
+- Metrics pool all road users. The Waymo challenge averages over the three types; the by-type table above gives the inputs.
+- Both fixes need the models to be rescored on the test set. When that is done, this file will say so and keep the first results.
 - The off-road measure is mine (distance to lane centers), not Waymo's, and it flags {100 * C['truth_offroad_vehicles']['value']:.1f}% of real car positions.
 
 ## Files

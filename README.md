@@ -41,7 +41,7 @@ Intervals: 95% bootstrap (2,000 draws) resampling scenes, paired on the same roa
 Notes:
 
 - **H1.** The paper's own ablation found the same direction. Ten whitened PCA components explain 99.998% of the variance of 8 s paths in my training data and reconstruct them to 0.12 m, so the compression costs almost nothing, and the model has 10 numbers to denoise instead of 160.
-- **H2, H3.** Regression won on minFDE for every road user type, at every horizon and with each seed. The miss rate is a different story. By type, diffusion minus regression was +0.3 [-0.2, +0.8] pts for cars, +1.2 [-1.4, +4.0] pts for cyclists and +10.5 [+9.2, +11.8] pts for pedestrians, so pedestrians drive H3. By speed it was -0.8 [-1.4, -0.3] pts above 5 m/s and +3.6 [+2.9, +4.2] pts below (negative favors diffusion). A check added after the results points at the aggregation step: for pedestrians, the 6 aggregated paths missed +3.1 [+2.0, +4.3] pts more often than 6 random samples, while aggregation helped cars (-10.2 [-10.6, -9.7] pts) and cyclists (-5.5 [-8.0, -3.1] pts). The threshold was chosen on all road users (4 m, the edge of the grid), which is wide for someone walking. I did not test a per-type threshold.
+- **H2, H3.** Regression won on minFDE for every road user type, at every horizon and with each seed. The miss rate is a different story. By type, diffusion minus regression was +0.3 [-0.2, +0.8] pts for cars, +1.2 [-1.4, +4.0] pts for cyclists and +10.5 [+9.2, +11.8] pts for pedestrians, so pedestrians drive H3. By speed it was -0.8 [-1.4, -0.3] pts above 5 m/s and +3.6 [+2.9, +4.2] pts below (negative favors diffusion). A check added after the results points at the aggregation step: for pedestrians, the 6 aggregated paths missed +3.1 [+2.0, +4.3] pts more often than 6 random samples, while aggregation helped cars (-10.2 [-10.6, -9.7] pts) and cyclists (-5.5 [-8.0, -3.1] pts). The threshold was chosen on all road users (4 m, the edge of the grid), which is wide for someone walking. I did not test a per-type threshold. Aggregation accounts for only part of the pedestrian gap: 6 random samples still missed 23.9% of pedestrians against 16.5% for regression, so most of the gap is unexplained.
 - **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was 0.1. The next weight, 0.3, passes the 30% bar on the test set (seed 0) but costs 6.0% in car minADE, over the 5% limit.
 - **H5.** Greedy aggregation (MultiPath++) of 64 samples into 6 helped by almost a meter; random samples waste guesses on near-duplicates.
 
@@ -72,7 +72,7 @@ By horizon, diffusion minus regression:
 | 5s | +0.28 [+0.26, +0.29] | +1.6 [+1.2, +1.9] pts |
 | 8s | +0.44 [+0.40, +0.48] | +1.5 [+1.1, +1.9] pts |
 
-Half the training data (33,848 road users instead of 67,283), seed 0: regression 3.90 m, diffusion 4.06 m, difference +0.15 [+0.10, +0.21] m. Doubling the data improved regression by 0.54 m and diffusion by 0.18 m (added after the results; intervals -0.54 [-0.59, -0.50] and -0.18 [-0.22, -0.13]).
+Half the training data (33,848 road users instead of 67,283), seed 0: regression 3.90 m, diffusion 4.06 m, difference +0.15 [+0.10, +0.21] m. Doubling the data improved regression by 0.54 m and diffusion by 0.18 m (added after the results; intervals -0.54 [-0.59, -0.50] and -0.18 [-0.22, -0.13]). This comparison uses one training run per model, and two seeds of the same model differ by 0.16 m on the H2 gap, so the difference in data gain is a hint, not a finding.
 
 ![data](figures/04_data.png)
 
@@ -137,6 +137,8 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Guidance is computed for car rows only; other rows had zero cost already, so results are unchanged (guided and unguided non-car rows are identical on the test set). A version that used every other lane point existed in the repository for three hours on December 1 but never ran: the dev guidance runs had started earlier with the full-lane version, and the Mac's evaluate.py still had that version's hash when it was replaced.
 - Added after the results: miss and minFDE differences by speed, horizon and type with intervals, aggregated against random samples by type, and the data-size comparison. Guidance weights are compared on seed 0 against seed 0.
 - Data: Motion Dataset v1.3.1 (October 2025), the newest version, scenario format.
+- The PCA basis was fitted on all 67,283 training paths, not the 100,000 in the plan, because fewer were available.
+- No early stopping was used: every model ran the fixed number of steps and the last checkpoint was scored.
 
 ## Limits
 
@@ -145,6 +147,13 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Two seeds per model is thin. The intervals cover which test scenes were drawn, not training randomness.
 - No mAP (the challenge's ranking metric) and metrics are computed at 10 Hz rather than the challenge's 2 Hz sampling of the path.
 - One road user at a time; the paper's headline results are for joint prediction of interacting pairs.
+
+## Known issues found in a review on December 3, 2026 (not yet fixed)
+
+- Off-road rates are too high. Each scene keeps only the 3,000 lane points nearest the road user, so in large scenes the lane map ends about 90 to 124 m away and any point beyond it counts as off-road. This affects the real-path rate, the model rates and the guidance result (H4). The size of the effect on the test set is not measured yet.
+- When the 64 samples run out before 6 groups are formed, the remaining slots are filled with copies of the first sample. With a 4 m threshold this can leave slow road users with fewer than 6 distinct guesses, which works against diffusion on the miss rate (H3). The size is not measured yet.
+- Metrics pool all road users. The Waymo challenge averages over the three types; the by-type table above gives the inputs.
+- Both fixes need the models to be rescored on the test set. When that is done, this file will say so and keep the first results.
 - The off-road measure is mine (distance to lane centers), not Waymo's, and it flags 3.7% of real car positions.
 
 ## Files
