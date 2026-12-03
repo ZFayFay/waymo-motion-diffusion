@@ -174,7 +174,7 @@ def draw_scene(ax, s, show=("samples", "diffusion_pca", "regression"), lim=None)
     pts = np.vstack([tr, *[np.array(t) for t in s["pred"]["diffusion_pca"]], *[np.array(t) for t in s["pred"]["regression"]]])
     r_ = lim or max(25, np.abs(pts).max() * 1.1)
     ax.set_xlim(-r_, r_)
-    ax.set_ylim(-r_ * 0.35, r_ * 1.65)
+    ax.set_ylim(-r_ * 0.3, r_ * 1.3)
     ax.set_aspect("equal")
     ax.axis("off")
 
@@ -190,7 +190,7 @@ def pick_examples(scenes, n=4):
 
 def fig_examples(scenes):
     ex = pick_examples(scenes)
-    fig, axes = plt.subplots(1, len(ex), figsize=(15, 6.4))
+    fig, axes = plt.subplots(1, len(ex), figsize=(15, 5.4))
     for ax, s in zip(axes, ex):
         draw_scene(ax, s)
         ax.set_title(f"{s['speed']:.0f} m/s", fontsize=14, loc="center", fontweight="normal")
