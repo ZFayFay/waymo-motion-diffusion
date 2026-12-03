@@ -31,7 +31,9 @@ def r1(a):
 
 def main():
     ch = json.load(open(ROOT / "results" / "dev_choices.json"))
-    f = sorted((ROOT / "data" / "processed").glob("test_*.npz"))[0]
+    # results/viewer_subset.npz holds just the picked agents from the first test shard (made on the Mac with the same rule)
+    sub = ROOT / "results" / "viewer_subset.npz"
+    f = sub if sub.exists() else sorted((ROOT / "data" / "processed").glob("test_*.npz"))[0]
     z = np.load(f, allow_pickle=True)
     d = {k: z[k] for k in EVAL_KEYS}
     idx = pick(d)
