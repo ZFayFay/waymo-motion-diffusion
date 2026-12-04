@@ -1,0 +1,31 @@
+{
+ "split": "dev",
+ "files": [
+  "dev_00000.npz",
+  "dev_00001.npz",
+  "dev_00002.npz",
+  "dev_00003.npz",
+  "dev_00004.npz"
+ ],
+ "agents": 6349,
+ "tau": 4.0,
+ "guide_w": [
+  0.1,
+  0.3,
+  1.0,
+  3.0
+ ],
+ "runs": {
+  "diffusion_pca_s0": {
+   "seconds": 6128.157092094421,
+   "variants": [
+    "main",
+    "random6",
+    "guided_0.1",
+    "guided_0.3",
+    "guided_1",
+    "guided_3"
+   ]
+  }
+ }
+}
