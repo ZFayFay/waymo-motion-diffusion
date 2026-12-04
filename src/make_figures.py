@@ -1,5 +1,6 @@
 """Charts from results.json, results/dev_choices.json and viewer/scenes.js. Usage: python src/make_figures.py"""
 import json
+import os
 import textwrap
 from pathlib import Path
 
@@ -107,7 +108,7 @@ def fig_guidance(r, ch):
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
     ax.set_xlabel("Change in minADE at 8 s (positive = less accurate)")
     ax.set_ylabel("Fewer predicted points off the road")
-    ax.set_title("Pushing predictions onto the road costs accuracy")
+    ax.set_title("Guidance trades accuracy for staying on the road")
     ax.legend(frameon=False, loc="center right", fontsize=12.5)
     foot(fig, f"Off-road: a predicted point more than 3 m from any lane center. Real cars' own paths are off-road by this measure "
               f"{100 * r['checks']['truth_offroad_vehicles']['value']:.1f}% of the time. The rule picked w = {ch['guide_w']:g}, the largest weight within 2% accuracy on the tuning set.")
@@ -237,13 +238,14 @@ def fig_cover(scenes, r):
 
 def main():
     FIG.mkdir(exist_ok=True)
-    r = json.load(open(ROOT / "results.json"))
-    ch = json.load(open(ROOT / "results" / "dev_choices.json"))
+    tag = os.environ.get("EVAL_TAG", "_v2")            # the second evaluation is the default; EVAL_TAG="" redraws the first
+    r = json.load(open(ROOT / f"results{tag}.json"))
+    ch = json.load(open(ROOT / "results" / f"dev_choices{tag}.json"))
     fig_accuracy(r)
     fig_gaps(r)
     fig_guidance(r, ch)
     fig_data(r)
-    if (ROOT / "viewer" / "scenes.js").exists():
+    if not tag and (ROOT / "viewer" / "scenes.js").exists():     # the viewer scenes were sampled in the first evaluation
         sc = load_scenes()
         fig_examples(sc)
         fig_cover(sc, r)

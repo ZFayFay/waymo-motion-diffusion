@@ -4,7 +4,7 @@
 
 ## Abstract
 
-MotionDiffuser (Jiang et al., CVPR 2023) represents the distribution of future trajectories with a diffusion model over a PCA-compressed trajectory, and steers samples at inference time with differentiable cost functions. This note reports a small-scale reimplementation for marginal motion prediction on the Waymo Open Motion Dataset (WOMD) v1.3.1, trained on a single Apple M1 Max, and tests six hypotheses registered before any data was downloaded. First, diffusing in the PCA latent instead of raw waypoints reduces minFDE at 8 s from 6.14 m to 3.83 m. Second, aggregating 64 samples into 6 modes improves minFDE at 8 s by 0.94 m over 6 random samples. Third, at this scale an anchor-free regression baseline with 6 learned modes remains more accurate (3.39 m) and has a lower miss rate. Fourth, off-road guidance reduces the vehicle off-road rate by 16% at no measurable cost in minADE, short of the registered 30% target. Three of the six hypotheses are supported. All results are on 32,110 agents in 7,401 held-out scenarios, with paired scenario-level bootstrap intervals.
+MotionDiffuser (Jiang et al., CVPR 2023) represents the distribution of future trajectories with a diffusion model over a PCA-compressed trajectory, and steers samples at inference time with differentiable cost functions. This note reports a small-scale reimplementation for marginal motion prediction on the Waymo Open Motion Dataset (WOMD) v1.3.1, trained on a single Apple M1 Max, and tests six hypotheses registered before any data was downloaded. First, diffusing in the PCA latent instead of raw waypoints reduces minFDE at 8 s from 6.14 m to 3.81 m. Second, aggregating 64 samples into 6 modes improves minFDE at 8 s by 0.96 m over 6 random samples. Third, at this scale an anchor-free regression baseline with 6 learned modes remains more accurate (3.39 m) and has a lower miss rate. Fourth, off-road guidance reduces the vehicle off-road rate by 35% at a 3.1% cost in minADE, which meets the registered criterion. Four of the six hypotheses are supported. The evaluation was run twice: the second run fixes two scoring defects found in review and changes one verdict (Section 5). All results are on 32,110 agents in 7,401 held-out scenarios, with paired scenario-level bootstrap intervals.
 
 ## 1. Overview
 
@@ -38,68 +38,84 @@ The question is whether either choice survives a cut to about 4% of the training
 
 | Model | minADE 8 s (m) | minFDE 3 s (m) | minFDE 5 s (m) | minFDE 8 s (m) | Miss rate 8 s (%) | Off-road (%) |
 |---|---|---|---|---|---|---|
-| Constant velocity | 9.55 | 4.75 | 12.10 | 26.00 | 90.9 | 10.8 |
-| Regression, 6 modes | 1.46 | 0.70 | 1.57 | 3.39 | 33.5 | 5.2 |
-| Diffusion, raw waypoints | 2.44 | 1.19 | 2.98 | 6.14 | 53.2 | 9.8 |
-| Diffusion, PCA latent | 1.64 | 0.81 | 1.85 | 3.83 | 35.0 | 5.9 |
-| &nbsp;&nbsp;with 6 random samples, no aggregation | 1.99 | 0.89 | 2.19 | 4.77 | 43.5 | 6.6 |
-| &nbsp;&nbsp;with off-road guidance (w = 0.1) | 1.64 | 0.82 | 1.86 | 3.83 | 34.9 | 5.0 |
+| Constant velocity | 9.55 | 4.75 | 12.10 | 26.00 | 90.9 | 10.1 |
+| Regression, 6 modes | 1.46 | 0.70 | 1.57 | 3.39 | 33.5 | 4.4 |
+| Diffusion, raw waypoints | 2.44 | 1.19 | 2.98 | 6.14 | 53.2 | 9.1 |
+| Diffusion, PCA latent | 1.63 | 0.81 | 1.84 | 3.81 | 34.5 | 5.2 |
+| &nbsp;&nbsp;with 6 random samples, no aggregation | 1.99 | 0.89 | 2.19 | 4.77 | 43.5 | 5.8 |
+| &nbsp;&nbsp;with off-road guidance (w = 0.3) | 1.68 | 0.84 | 1.91 | 3.92 | 35.3 | 3.4 |
 
 ![accuracy](figures/01_accuracy.png)
 
 *Figure 1. minFDE at 8 s for each model. Bars are means over two seeds; intervals are scenario-level bootstrap intervals.*
 
-**PCA latent versus raw waypoints (H1, supported).** The PCA latent reduces minFDE at 8 s by 2.31 m (95% interval [-2.38, -2.24] m). The compressed representation is the largest single effect in the study.
+**PCA latent versus raw waypoints (H1, supported).** The PCA latent reduces minFDE at 8 s by 2.33 m (95% interval [-2.40, -2.26] m). The compressed representation is the largest single effect in the study.
 
-**Aggregation versus random samples (H5, supported).** Aggregated modes improve minFDE at 8 s by 0.94 m over 6 random samples (95% interval [-0.98, -0.90] m).
+**Aggregation versus random samples (H5, supported).** Aggregated modes improve minFDE at 8 s by 0.96 m over 6 random samples (95% interval [-0.99, -0.92] m).
 
-**Diffusion versus regression (H2 and H3, not supported).** The regression baseline has lower minFDE at 8 s by 0.44 m (95% interval [+0.40, +0.48] m) and a lower miss rate by 1.5 points (95% interval [+1.1, +1.9]). The sign holds for every agent type, every horizon and both seeds. The two seeds differ by 0.16 m on this gap, more than the width of the bootstrap interval, which reflects scenario sampling only.
+**Diffusion versus regression (H2 and H3, not supported).** The regression baseline has lower minFDE at 8 s by 0.42 m (95% interval [+0.38, +0.46] m) and a lower miss rate by 1.1 points (95% interval [+0.7, +1.5]). The sign holds for every agent type, every horizon and both seeds. The two seeds differ by 0.16 m on this gap, more than the width of the bootstrap interval, which reflects scenario sampling only.
 
 **Table 2.** Breakdown by agent type at 8 s. The last column is the miss rate of diffusion minus regression, in points.
 
 | Agent type | Agents | minFDE regression (m) | minFDE diffusion (m) | Miss regression (%) | Miss diffusion (%) | Difference [95% interval] |
 |---|---|---|---|---|---|---|
-| Vehicle | 20,937 | 3.63 | 4.10 | 35.5 | 35.9 | +0.3 [-0.2, +0.8] |
-| Pedestrian | 2,718 | 1.59 | 1.84 | 16.5 | 27.0 | +10.5 [+9.2, +11.8] |
-| Cyclist | 731 | 3.26 | 3.43 | 37.6 | 38.9 | +1.2 [-1.4, +4.0] |
+| Vehicle | 20,937 | 3.63 | 4.09 | 35.5 | 35.8 | +0.2 [-0.2, +0.7] |
+| Pedestrian | 2,718 | 1.59 | 1.79 | 16.5 | 24.0 | +7.5 [+6.2, +8.8] |
+| Cyclist | 731 | 3.26 | 3.42 | 37.6 | 38.4 | +0.8 [-1.8, +3.6] |
 
 ![miss](figures/02_miss_gaps.png)
 
 *Figure 2. Miss rate difference, diffusion minus regression, by horizon and by speed. Negative values favor diffusion.*
 
-The miss rate gap is concentrated in pedestrians. For vehicles and cyclists the two predictors are within noise. For pedestrians, the aggregated modes miss 3.1 points more often than 6 random samples, so the 4 m clustering radius accounts for part of the gap; 6 random samples still miss 23.9% of pedestrians against 16.5% for regression, and the remainder is unexplained. For agents moving faster than 5 m/s, diffusion has the lower miss rate (-0.8 [-1.4, -0.3] points). Both analyses were added after the results.
+The miss rate gap is concentrated in pedestrians. For vehicles and cyclists the two predictors are within noise. For pedestrians, aggregation neither helps nor hurts the miss rate (+0.1 [-1.1, +1.2] points against 6 random samples), while it lowers it for vehicles (-10.2 points) and cyclists (-6.0 points). Six random samples miss 23.9% of pedestrians against 16.5% for regression, so the pedestrian gap sits in the sampler, not in the aggregation, and its cause is not identified. For agents moving faster than 5 m/s, diffusion has the lower miss rate (-0.9 [-1.4, -0.3] points). Both analyses were added after the results.
 
-**Constrained sampling (H4, not supported).** At the dev-selected weight of 0.1, guidance reduces the vehicle off-road rate by 16.0% (95% interval [-16.6, -15.4]%) with a minADE change of +0.1 [-0.3, +0.5]%. At the next weight in the grid (0.3, seed 0 only) the reduction is 37% at a minADE cost of 6%. The registered criterion (a 30% reduction at under 5% minADE cost) is not met at either weight.
+**Constrained sampling (H4, supported).** At the dev-selected weight of 0.3, guidance reduces the vehicle off-road rate by 35.1% (95% interval [-36.3, -33.9]%) with a minADE change of +3.1 [+2.5, +3.7]%. The registered criterion (a 30% reduction at under 5% minADE cost) is met. The usable range is narrow. On seed 0, the weight below (0.1) gives a 15% reduction at no minADE cost, and the weight above (1.0) gives 36% at a 35% minADE cost.
 
 ![guidance](figures/03_guidance.png)
 
 *Figure 3. Off-road reduction against minADE cost for the guidance weights evaluated on the held-out split, seed 0.*
 
-**Data scaling.** With half the training agents (seed 0, one run per model), minFDE at 8 s degrades by 0.54 m for regression and 0.18 m for diffusion. With one seed this is indicative only.
+**Data scaling.** With half the training agents (seed 0, one run per model), minFDE at 8 s degrades by 0.54 m for regression and 0.16 m for diffusion. With one seed this is indicative only.
 
 ![data](figures/04_data.png)
 
 *Figure 4. minFDE at 8 s with half and all of the training agents.*
 
-**Inference cost.** Evaluating the held-out split takes 2 minutes for the regression model and about 36 times longer for an unguided diffusion model (64 samples, 63 network evaluations each). Evaluation of all models took 11.4 hours.
+**Inference cost.** Evaluating the held-out split takes 2 minutes for the regression model and about 34 times longer for an unguided diffusion model (64 samples, 63 network evaluations each). Evaluation of all models took 13.2 hours.
 
 ![examples](figures/05_examples.png)
 
-*Figure 5. Held-out vehicles with the largest heading change, selected by a fixed rule. Green: ground truth. Light blue: 64 diffusion samples. Blue: 6 aggregated modes. Orange: 6 regression modes.*
+*Figure 5. Held-out vehicles with the largest heading change, selected by a fixed rule, with samples and modes from the first evaluation. Green: ground truth. Light blue: 64 diffusion samples. Blue: 6 aggregated modes. Orange: 6 regression modes.*
 
-## 5. Limitations and Known Issues
+## 5. Evaluation History and Limitations
+
+The held-out split was evaluated twice. A review of the first evaluation found two defects in the scoring code. The fixes and the plan for a second evaluation were committed before it was run (`prereg_v2.md`); hypotheses, pass rules, models, splits, seeds and selection grids were unchanged, and no model was retrained. All numbers above are from the second evaluation.
+
+- **Off-road rate.** Each scenario stores the 3,000 lane centerline points nearest the agent. The first evaluation counted waypoints beyond the stored map as off-road. The second scores only waypoints inside it, which is 99.1% of the diffusion model's vehicle waypoints, and the guidance cost ignores the rest.
+- **Aggregation.** When all 64 samples were assigned before 6 clusters existed, the first evaluation duplicated one sample. The second fills the remaining modes with the sample whose endpoint is farthest from the modes already selected.
+
+**Table 3.** First and second evaluation. Each row is the registered comparison; negative values favor the first-named method. Intervals are for the second evaluation.
+
+| Hypothesis | First evaluation | Second evaluation [95% interval] | Verdict |
+|---|---|---|---|
+| H1. PCA latent vs raw waypoints, minFDE 8 s | -2.31 m | -2.33 m [-2.40, -2.26] | Supported |
+| H2. Diffusion vs regression, minFDE 8 s | +0.44 m | +0.42 m [+0.38, +0.46] | Not supported |
+| H3. Diffusion vs regression, miss rate 8 s | +1.48 pts | +1.07 pts [+0.65, +1.48] | Not supported |
+| H4. Guidance, vehicle off-road rate | -15.97% | -35.05% [-36.30, -33.85] | Supported (changed) |
+| H5. Aggregation vs 6 random samples, minFDE 8 s | -0.94 m | -0.96 m [-0.99, -0.92] | Supported |
+
+One verdict changed. With the corrected off-road cost, the dev split selects a guidance weight of 0.3 instead of 0.1, and H4 is supported. Because this verdict changed on a second look at the held-out split, it carries less weight than the five that did not move.
+
+Remaining limitations:
 
 - **Scale.** About 4% of the training set, a width-128 model and 20,000 steps. The numbers are far from the WOMD leaderboard and are not a reproduction of the paper. Training loss is lower with half the data than with all of it, so the comparison is made in a low-data regime.
 - **Marginal only.** No joint prediction, no mAP, no overlap rate.
-- **Off-road proxy.** The measure uses lane centerlines, not road edges; 3.7% of ground-truth vehicle waypoints fail it. A later review also found that each scenario keeps only the 3,000 nearest lane points, so waypoints beyond the retained map are counted as off-road. This inflates all off-road rates by an amount not yet measured.
-- **Aggregation fallback.** When all 64 samples are absorbed before 6 clusters are formed, remaining modes duplicate one sample. This can reduce the number of distinct modes for slow agents and may bias the miss rate against diffusion. The size is not yet measured.
+- **Off-road proxy.** The measure uses lane centerlines, not road edges; 3.0% of ground-truth vehicle waypoints fail it.
 - **Seeds.** Two seeds per model; intervals do not include training variance.
-
-Both issues require re-evaluation on the held-out split and are listed in the repository README.
 
 ## 6. Conclusion
 
-With 4% of the training data and a width-128 model, two MotionDiffuser components keep their value: the PCA latent (2.31 m lower minFDE at 8 s than raw waypoints) and sample aggregation (0.94 m lower than 6 random samples). Constrained sampling moves the vehicle off-road rate in the intended direction, but by 16%, under a lane-centerline cost that 3.7% of ground-truth waypoints fail. The 6-mode regression baseline is the stronger marginal predictor here and evaluates about 36 times faster. Table 2 and Figure 2 point to two follow-ups: a type-aware or speed-aware aggregation radius, and a hybrid in which regression proposes modes and diffusion refines them under constraints.
+With 4% of the training data and a width-128 model, three MotionDiffuser components keep their value: the PCA latent (2.33 m lower minFDE at 8 s than raw waypoints), sample aggregation (0.96 m lower than 6 random samples) and constrained sampling. Constrained sampling reduces the vehicle off-road rate by 35% at a 3.1% minADE cost, within a narrow range of guidance weights and under a lane-centerline cost that 3.0% of ground-truth waypoints fail. The 6-mode regression baseline is the stronger marginal predictor here and evaluates about 34 times faster. Two follow-ups come out of Table 2: a trajectory basis fitted per agent type, since a single PCA basis is fitted on vehicles, pedestrians and cyclists together and the pedestrian gap sits in the sampler; and a hybrid in which regression proposes modes and diffusion refines them under constraints.
 
 ## References
 

@@ -2,7 +2,28 @@
 
 Can a diffusion model that draws 64 possible futures for every road user predict where cars, cyclists and pedestrians go better than a plain model that outputs 6 guesses? I rebuilt a small version of Waymo's MotionDiffuser (Jiang et al., CVPR 2023) and trained it on real scenes from the Waymo Open Motion Dataset on one MacBook Pro, with the rules written before any training ([prereg.md](prereg.md)).
 
-## Answer in three lines
+## Read this first: the evaluation was run twice
+
+A review after the first results found two defects in the scoring code. The fixes and the plan for a second evaluation were committed before it was run ([prereg_v2.md](prereg_v2.md)). No model was retrained. The test files have now been scored twice, and both sets of results are in this repository. The technical note ([whitepaper.md](whitepaper.md)) and the notebook report the second evaluation. The sections below this one describe the first.
+
+- Off-road measure: the first version counted predicted points beyond the stored lane map as off-road. The second scores only points inside it (99.1% of the diffusion model's predicted points for cars).
+- Aggregation: when the 64 samples ran out before 6 groups existed, the first version repeated one sample. The second always returns 6 different paths.
+
+| | First evaluation | Second evaluation [95% interval] |
+|---|---|---|
+| H1 | -2.31 m (pass) | -2.33 m [-2.40, -2.26] (pass) |
+| H2 | +0.44 m (fail) | +0.42 m [+0.38, +0.46] (fail) |
+| H3 | +1.48 pts (fail) | +1.07 pts [+0.65, +1.48] (fail) |
+| H4 | -15.97 % (fail) | -35.05 % [-36.30, -33.85] (pass) |
+| H5 | -0.94 m (pass) | -0.96 m [-0.99, -0.92] (pass) |
+| H4 minADE change | +0.1% | +3.1% |
+| Guidance weight chosen on dev | 0.1 | 0.3 |
+| Pedestrian miss rate, diffusion | 27.0% | 24.0% |
+| Real car paths counted off-road | 3.7% | 3.0% |
+
+One verdict changed: H4 (guidance) now passes, at the weight the dev files selected with the corrected code. 4 of 6 rules pass in the second evaluation, 3 in the first. H6 passes in both.
+
+## Answer in three lines (first evaluation)
 
 - Waymo's main design choice held: diffusing in a compressed 10-number PCA space instead of raw coordinates cut the error at 8 seconds from 6.14 m to 3.83 m.
 - At laptop scale, the plain regression model was more accurate than diffusion (3.39 m against 3.83 m). Diffusion's higher miss rate came almost entirely from pedestrians; for cars and cyclists the miss rates were within noise of each other.
@@ -10,7 +31,7 @@ Can a diffusion model that draws 64 possible futures for every road user predict
 
 3 of 6 pre-registered rules passed. Everything here is real data; nothing is simulated.
 
-![accuracy](figures/01_accuracy.png)
+![accuracy](figures/v1/01_accuracy.png)
 
 ## Results (test set, 32,110 road users in 7,401 scenes)
 
@@ -45,7 +66,7 @@ Notes:
 - **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was 0.1. The next weight, 0.3, passes the 30% bar on the test set (seed 0) but costs 6.0% in car minADE, over the 5% limit.
 - **H5.** Greedy aggregation (MultiPath++) of 64 samples into 6 helped by almost a meter; random samples waste guesses on near-duplicates.
 
-![miss gaps](figures/02_miss_gaps.png)
+![miss gaps](figures/v1/02_miss_gaps.png)
 
 ## Checks fixed in advance
 
@@ -74,11 +95,11 @@ By horizon, diffusion minus regression:
 
 Half the training data (33,848 road users instead of 67,283), seed 0: regression 3.90 m, diffusion 4.06 m, difference +0.15 [+0.10, +0.21] m. Doubling the data improved regression by 0.54 m and diffusion by 0.18 m (added after the results; intervals -0.54 [-0.59, -0.50] and -0.18 [-0.22, -0.13]). This comparison uses one training run per model, and two seeds of the same model differ by 0.16 m on the H2 gap, so the difference in data gain is a hint, not a finding.
 
-![data](figures/04_data.png)
+![data](figures/v1/04_data.png)
 
 Guidance weights on the test set (cars, seed 0, relative to unguided seed 0): w = 0.1: off-road -15.6% [-16.3, -15.0], minADE +0.0% [-0.5, +0.6], w = 0.3: off-road -37.1% [-38.3, -36.0], minADE +6.0% [+5.0, +7.1].
 
-![guidance](figures/03_guidance.png)
+![guidance](figures/v1/03_guidance.png)
 
 ## Choices made on the dev set (5 validation shards, before the test set was scored)
 
@@ -147,13 +168,6 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Two seeds per model is thin. The intervals cover which test scenes were drawn, not training randomness.
 - No mAP (the challenge's ranking metric) and metrics are computed at 10 Hz rather than the challenge's 2 Hz sampling of the path.
 - One road user at a time; the paper's headline results are for joint prediction of interacting pairs.
-
-## Known issues found in a review on December 3, 2026 (not yet fixed)
-
-- Off-road rates are too high. Each scene keeps only the 3,000 lane points nearest the road user, so in large scenes the lane map ends about 90 to 124 m away and any point beyond it counts as off-road. This affects the real-path rate, the model rates and the guidance result (H4). The size of the effect on the test set is not measured yet.
-- When the 64 samples run out before 6 groups are formed, the remaining slots are filled with copies of the first sample. With a 4 m threshold this can leave slow road users with fewer than 6 distinct guesses, which works against diffusion on the miss rate (H3). The size is not measured yet.
-- Metrics pool all road users. The Waymo challenge averages over the three types; the by-type table above gives the inputs.
-- Both fixes need the models to be rescored on the test set. When that is done, this file will say so and keep the first results.
 - The off-road measure is mine (distance to lane centers), not Waymo's, and it flags 3.7% of real car positions.
 
 ## Files

@@ -1,5 +1,7 @@
 """Write README.md from results.json and the run logs. Usage: python src/build_readme.py"""
 import json
+
+import numpy as np
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,11 +51,40 @@ def main():
     secs = {k: v["seconds"] for k, v in tl["runs"].items()}
     assert not H["H2"]["pass"] and H["H1"]["pass"] and dg["regression"]["value"] < dg["diffusion_pca"]["value"]
 
+    r2 = json.load(open(ROOT / "results_v2.json"))
+    z2 = np.load(ROOT / "results" / "test_v2_metrics.npz", allow_pickle=True)
+    covered = float(np.mean([np.nanmean(z2[f"diffusion_pca_s{k}:main__offroad_covered"]) for k in (0, 1)]))
+    H2v, C2 = r2["hypotheses"], r2["checks"]
+    key = {"H1": ("pca_minus_raw_m", 1, "m"), "H2": ("diffusion_minus_regression_m", 1, "m"), "H3": ("diffusion_minus_regression", 100, "pts"),
+           "H4": ("offroad_relative_change", 100, "%"), "H5": ("aggregated_minus_random_m", 1, "m")}
+    vv = lambda h: "pass" if h["pass"] else "fail"
+    rows2 = "\n".join(f"| {k} | {sc * H[k][f]['value']:+.2f} {u} ({vv(H[k])}) | {sc * H2v[k][f]['value']:+.2f} {u} [{sc * H2v[k][f]['ci95'][0]:+.2f}, {sc * H2v[k][f]['ci95'][1]:+.2f}] ({vv(H2v[k])}) |"
+                      for k, (f, sc, u) in key.items())
+    ped = lambda R, m: 100 * R["checks"]["by_type"]["pedestrian"][m]["miss_8s"]["value"]
+    v2_section = f"""## Read this first: the evaluation was run twice
+
+A review after the first results found two defects in the scoring code. The fixes and the plan for a second evaluation were committed before it was run ([prereg_v2.md](prereg_v2.md)). No model was retrained. The test files have now been scored twice, and both sets of results are in this repository. The technical note ([whitepaper.md](whitepaper.md)) and the notebook report the second evaluation. The sections below this one describe the first.
+
+- Off-road measure: the first version counted predicted points beyond the stored lane map as off-road. The second scores only points inside it ({100 * covered:.1f}% of the diffusion model's predicted points for cars).
+- Aggregation: when the 64 samples ran out before 6 groups existed, the first version repeated one sample. The second always returns 6 different paths.
+
+| | First evaluation | Second evaluation [95% interval] |
+|---|---|---|
+{rows2}
+| H4 minADE change | {100 * H['H4']['minADE_8_relative_change']['value']:+.1f}% | {100 * H2v['H4']['minADE_8_relative_change']['value']:+.1f}% |
+| Guidance weight chosen on dev | {ch['guide_w']:g} | {r2['dev_choices']['guide_w']:g} |
+| Pedestrian miss rate, diffusion | {ped(r, 'diffusion_pca'):.1f}% | {ped(r2, 'diffusion_pca'):.1f}% |
+| Real car paths counted off-road | {100 * C['truth_offroad_vehicles']['value']:.1f}% | {100 * C2['truth_offroad_vehicles']['value']:.1f}% |
+
+One verdict changed: H4 (guidance) now passes, at the weight the dev files selected with the corrected code. {sum(h['pass'] for h in H2v.values())} of 6 rules pass in the second evaluation, {n_pass} in the first. H6 passes in both."""
+
     text = f"""# A laptop rebuild of Waymo's MotionDiffuser
 
 Can a diffusion model that draws 64 possible futures for every road user predict where cars, cyclists and pedestrians go better than a plain model that outputs 6 guesses? I rebuilt a small version of Waymo's MotionDiffuser (Jiang et al., CVPR 2023) and trained it on real scenes from the Waymo Open Motion Dataset on one MacBook Pro, with the rules written before any training ([prereg.md](prereg.md)).
 
-## Answer in three lines
+{v2_section}
+
+## Answer in three lines (first evaluation)
 
 - Waymo's main design choice held: diffusing in a compressed 10-number PCA space instead of raw coordinates cut the error at 8 seconds from {m(M['diffusion_raw']['minFDE_8s'])} m to {m(M['diffusion_pca']['minFDE_8s'])} m.
 - At laptop scale, the plain regression model was more accurate than diffusion ({m(M['regression']['minFDE_8s'])} m against {m(M['diffusion_pca']['minFDE_8s'])} m). Diffusion's higher miss rate came almost entirely from pedestrians; for cars and cyclists the miss rates were within noise of each other.
@@ -61,7 +92,7 @@ Can a diffusion model that draws 64 possible futures for every road user predict
 
 {n_pass} of 6 pre-registered rules passed. Everything here is real data; nothing is simulated.
 
-![accuracy](figures/01_accuracy.png)
+![accuracy](figures/v1/01_accuracy.png)
 
 ## Results (test set, {r['n_agents']:,} road users in {r['n_scenarios']:,} scenes)
 
@@ -91,7 +122,7 @@ Notes:
 - **H4.** The rule picked the largest guidance weight whose dev minADE was within 2% of unguided, which was {ch['guide_w']:g}. The next weight, 0.3, passes the 30% bar on the test set (seed 0) but costs {100 * g01['0.3']['minADE_8_relative_change']['value']:.1f}% in car minADE, over the 5% limit.
 - **H5.** Greedy aggregation (MultiPath++) of 64 samples into 6 helped by almost a meter; random samples waste guesses on near-duplicates.
 
-![miss gaps](figures/02_miss_gaps.png)
+![miss gaps](figures/v1/02_miss_gaps.png)
 
 ## Checks fixed in advance
 
@@ -115,11 +146,11 @@ By horizon, diffusion minus regression:
 
 Half the training data ({meta['regression_s0_half']['train_agents']:,} road users instead of {meta['regression_s0']['train_agents']:,}), seed 0: regression {m(C['half_data']['regression_half'])} m, diffusion {m(C['half_data']['diffusion_pca_half'])} m, difference {ci(C['half_data']['diffusion_minus_regression_m'])} m. Doubling the data improved regression by {-dg['regression']['value']:.2f} m and diffusion by {-dg['diffusion_pca']['value']:.2f} m (added after the results; intervals {ci(dg['regression'])} and {ci(dg['diffusion_pca'])}). This comparison uses one training run per model, and two seeds of the same model differ by {abs(C['per_seed']['seed_0']['H2']['value'] - C['per_seed']['seed_1']['H2']['value']):.2f} m on the H2 gap, so the difference in data gain is a hint, not a finding.
 
-![data](figures/04_data.png)
+![data](figures/v1/04_data.png)
 
 Guidance weights on the test set (cars, seed 0, relative to unguided seed 0): {", ".join(f"w = {w}: off-road {pr(v['offroad_relative_change'])}, minADE {pr(v['minADE_8_relative_change'])}" for w, v in g01.items())}.
 
-![guidance](figures/03_guidance.png)
+![guidance](figures/v1/03_guidance.png)
 
 ## Choices made on the dev set (5 validation shards, before the test set was scored)
 
@@ -185,13 +216,6 @@ The first paragraph of prereg.md compares MotionDiffuser to Tesla's "Reality Vie
 - Two seeds per model is thin. The intervals cover which test scenes were drawn, not training randomness.
 - No mAP (the challenge's ranking metric) and metrics are computed at 10 Hz rather than the challenge's 2 Hz sampling of the path.
 - One road user at a time; the paper's headline results are for joint prediction of interacting pairs.
-
-## Known issues found in a review on December 3, 2026 (not yet fixed)
-
-- Off-road rates are too high. Each scene keeps only the 3,000 lane points nearest the road user, so in large scenes the lane map ends about 90 to 124 m away and any point beyond it counts as off-road. This affects the real-path rate, the model rates and the guidance result (H4). The size of the effect on the test set is not measured yet.
-- When the 64 samples run out before 6 groups are formed, the remaining slots are filled with copies of the first sample. With a 4 m threshold this can leave slow road users with fewer than 6 distinct guesses, which works against diffusion on the miss rate (H3). The size is not measured yet.
-- Metrics pool all road users. The Waymo challenge averages over the three types; the by-type table above gives the inputs.
-- Both fixes need the models to be rescored on the test set. When that is done, this file will say so and keep the first results.
 - The off-road measure is mine (distance to lane centers), not Waymo's, and it flags {100 * C['truth_offroad_vehicles']['value']:.1f}% of real car positions.
 
 ## Files

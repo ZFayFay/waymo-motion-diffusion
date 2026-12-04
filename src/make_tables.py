@@ -17,10 +17,12 @@ def main():
         head = [h.replace(" (", "\n(") if j else h for j, h in enumerate(head)]
         w0 = 0.40 if i == 1 else 0.13
         widths = [w0] + [(1 - w0) / (len(head) - 1)] * (len(head) - 1)
+        if i == 3:
+            widths = [0.40, 0.15, 0.27, 0.18]
         if i == 2:
             widths = [0.12, 0.09, 0.15, 0.15, 0.13, 0.13, 0.23]
             head = [h.replace("minFDE ", "minFDE\n").replace("Miss ", "Miss\n").replace("Difference ", "Difference\n") for h in head]
-        hh = 0.75 if i == 1 else 1.0
+        hh = {1: 0.75, 2: 1.0}.get(i, 0.55)
         fh = hh + 0.42 * len(body)
         fig, ax = plt.subplots(figsize=(11, fh), dpi=200)
         ax.set_position([0, 0, 1, 1])
