@@ -30,7 +30,7 @@ def r1(a):
 
 
 def main():
-    ch = json.load(open(ROOT / "results" / "dev_choices.json"))
+    ch = json.load(open(ROOT / "results" / "dev_choices_v2.json"))       # second evaluation (prereg_v2.md): tau and guidance weight
     # results/viewer_subset.npz holds just the picked agents from the first test shard (made on the Mac with the same rule)
     sub = ROOT / "results" / "viewer_subset.npz"
     f = sub if sub.exists() else sorted((ROOT / "data" / "processed").glob("test_*.npz"))[0]

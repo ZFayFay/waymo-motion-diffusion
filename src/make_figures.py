@@ -245,7 +245,7 @@ def main():
     fig_gaps(r)
     fig_guidance(r, ch)
     fig_data(r)
-    if not tag and (ROOT / "viewer" / "scenes.js").exists():     # the viewer scenes were sampled in the first evaluation
+    if (ROOT / "viewer" / "scenes.js").exists():                 # the viewer scenes use the second evaluation's code and choices
         sc = load_scenes()
         fig_examples(sc)
         fig_cover(sc, r)

@@ -127,7 +127,7 @@ The miss rate gap is concentrated in pedestrians. For vehicles and cyclists the 
 
 ![examples](figures/05_examples.png)
 
-*Figure 5. Held-out vehicles with the largest heading change, selected by a fixed rule, with samples and modes from the first evaluation. Green: ground truth. Light blue: 64 diffusion samples. Blue: 6 aggregated modes. Orange: 6 regression modes.*
+*Figure 5. Held-out vehicles with the largest heading change, selected by a fixed rule. Green: ground truth. Light blue: 64 diffusion samples. Blue: 6 aggregated modes. Orange: 6 regression modes.*
 
 ## 5. Evaluation History and Limitations
 
